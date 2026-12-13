@@ -22,6 +22,7 @@ with `arm-none-eabi-gcc`.
 - ST Nucleo-F446RE (STM32F446RE, Cortex-M4, 180 MHz from the 8 MHz ST-Link clock)
 - MPU6050 on I2C1 (PB8 SCL, PB9 SDA), a servo on TIM2 channel 1 (PA0)
 - USART2 on PA2/PA3, which the ST-Link forwards as `/dev/ttyACM0`
+- A potentiometer on PA1 (Arduino A1) for ADC1 channel 1
 - LED on PA5, USER button on PC13
 
 ## Memory map
@@ -106,7 +107,7 @@ cmake --build tests/build-tests
 ctest --test-dir tests/build-tests
 ```
 
-There are 36 test programs. They cover the drivers, flash (against a fake 512 KB chip),
+There are 37 test programs. They cover the drivers, flash (against a fake 512 KB chip),
 serial, board wiring, the app, the bootloader protocol and handlers, and the Rust tool
 against `proto_sim`, a C simulator of the bootloader. `TESTING.md` explains how to run one
 test, a group, or the verbose output.

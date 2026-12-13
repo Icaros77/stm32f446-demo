@@ -20,13 +20,19 @@
 // Counts are converted as volts = counts * VDDA / full scale, with the full scale being
 // 2^bits - 1 as in ST's own formulas (4095 at 12 bit).
 
-// What the factory stored, read by the board from ADC_VREFINT_CAL_ADDRESS, ADC_TS_CAL1_ADDRESS and
+// What the factory stored, from ADC_VREFINT_CAL_ADDRESS, ADC_TS_CAL1_ADDRESS and
 // ADC_TS_CAL2_ADDRESS (all raw 12-bit readings taken at VDDA = 3.3 V).
 typedef struct {
     uint16_t vrefint_cal;       // VREFINT, at 30 degrees C
     uint16_t ts_cal1;           // the temperature sensor at 30 degrees C
     uint16_t ts_cal2;           // the temperature sensor at 110 degrees C
 } Adc_Factory_t;
+
+// Reads the three values from the chip's ROM. The one function in this file that reads memory,
+// and a fixed address is not there on the host, so it is checked on the board: the supply
+// measured from VREFINT has to come out near 3300 mV and the temperature near the room's.
+[[nodiscard]]
+Adc_Factory_t adc_factory_read(void);
 
 constexpr uint32_t ADC_FACTORY_VDDA_MV = 3300u;
 constexpr int32_t ADC_TS_CAL1_MDEGC = 30000;

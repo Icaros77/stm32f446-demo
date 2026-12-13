@@ -15,6 +15,29 @@ static const uint16_t sample_cycles[] = {3u, 15u, 28u, 56u, 84u, 112u, 144u, 480
 
 constexpr uint8_t SAMPLE_TIME_COUNT = sizeof sample_cycles / sizeof sample_cycles[0];
 
+// How many ADC clock cycles last at least `min_ns`: rounded up, a time that is too short is a wrong
+// reading
+[[nodiscard]]
+static uint64_t cycles_for(const uint32_t min_ns, const uint32_t adc_hz) {
+    return ((uint64_t)min_ns * adc_hz + 999999999u) / 1000000000u;
+}
+
+// The datasheet minimum of a channel, 0 for those that have none
+[[nodiscard]]
+static uint32_t internal_min_ns(const uint8_t channel) {
+
+    if (channel == ADC_CHANNEL_VREFINT) {
+        return ADC_MIN_SAMPLE_NS_VREFINT;
+    }
+
+    if (channel == ADC_CHANNEL_TEMPERATURE) {               // the same input as VBAT
+        return ADC_MIN_SAMPLE_NS_TEMPERATURE > ADC_MIN_SAMPLE_NS_VBAT ? ADC_MIN_SAMPLE_NS_TEMPERATURE
+                                                                       : ADC_MIN_SAMPLE_NS_VBAT;
+    }
+
+    return 0u;
+}
+
 uint32_t adc_clock_hz(const uint32_t pclk2_hz, const ADC_PRESCALER prescaler) {
     return pclk2_hz / (2u * ((uint32_t)prescaler + 1u));        // 2, 4, 6, 8
 }
@@ -40,11 +63,11 @@ Adc_Result_t adc_common_init(ADC_Common_TypeDef *common, const ADC_PRESCALER pre
     return RESULT_OK(ADC_OP_COMMON_INIT);
 }
 
-Adc_Result_t adc_internal_select(ADC_Common_TypeDef *common, const uint8_t channels) {
+Adc_Result_t adc_internal_select(Adc_t *adc, const uint8_t channels) {
 
     constexpr uint8_t known = ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VREFINT | ADC_INTERNAL_VBAT;
 
-    if (common == nullptr) {
+    if (adc == nullptr || adc->common == nullptr) {
         return RESULT_FAILED(ADC_OP_INTERNAL, ADC_ERR_NULL, 0u);
     }
 
@@ -57,7 +80,7 @@ Adc_Result_t adc_internal_select(ADC_Common_TypeDef *common, const uint8_t chann
         return RESULT_FAILED(ADC_OP_INTERNAL, ADC_ERR_CONFIG, channels);
     }
 
-    uint32_t ccr = common->CCR & ~(uint32_t)(ADC_CCR_TSVREFE_Msk | ADC_CCR_VBATE_Msk);
+    uint32_t ccr = adc->common->CCR & ~(uint32_t)(ADC_CCR_TSVREFE_Msk | ADC_CCR_VBATE_Msk);
 
     // one switch for the temperature sensor and VREFINT
     if ((channels & (ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VREFINT)) != 0u) {
@@ -68,7 +91,7 @@ Adc_Result_t adc_internal_select(ADC_Common_TypeDef *common, const uint8_t chann
         ccr |= ADC_CCR_VBATE_Msk;
     }
 
-    common->CCR = ccr;
+    adc->common->CCR = ccr;
 
     return RESULT_OK(ADC_OP_INTERNAL);
 }
@@ -79,8 +102,7 @@ Adc_Result_t adc_sample_time_for(const uint32_t min_ns, const uint32_t adc_hz, A
         return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_NULL, 0u);
     }
 
-    // cycles = ceil(min_ns * adc_hz / 1e9): rounded up, a time that is too short is a wrong reading
-    const uint64_t needed = ((uint64_t)min_ns * adc_hz + 999999999u) / 1000000000u;
+    const uint64_t needed = cycles_for(min_ns, adc_hz);
 
     for (uint8_t i = 0u; i < SAMPLE_TIME_COUNT; i++) {
         if (sample_cycles[i] >= needed) {
@@ -92,10 +114,16 @@ Adc_Result_t adc_sample_time_for(const uint32_t min_ns, const uint32_t adc_hz, A
     return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_CONFIG, needed);
 }
 
-Adc_Result_t adc_init(Adc_t *out, ADC_TypeDef *regs, const Adc_Config *config) {
+Adc_Result_t adc_init(
+    Adc_t *out, ADC_TypeDef *regs, ADC_Common_TypeDef *common, const Adc_Config *config, const uint32_t pclk2_hz
+) {
 
-    if (out == nullptr || regs == nullptr || config == nullptr) {
+    if (out == nullptr || regs == nullptr || common == nullptr || config == nullptr) {
         return RESULT_FAILED(ADC_OP_INIT, ADC_ERR_NULL, 0u);
+    }
+
+    if (pclk2_hz == 0u) {
+        return RESULT_FAILED(ADC_OP_INIT, ADC_ERR_CONFIG, 0u);
     }
 
     if (config->resolution > ADC_RES_6BIT) {
@@ -106,6 +134,8 @@ Adc_Result_t adc_init(Adc_t *out, ADC_TypeDef *regs, const Adc_Config *config) {
     regs->CR2 = ADC_CR2_ADON_Msk;
 
     out->regs = regs;
+    out->common = common;
+    out->pclk2_hz = pclk2_hz;
     out->config = *config;
 
     return RESULT_OK(ADC_OP_INIT);
@@ -113,12 +143,24 @@ Adc_Result_t adc_init(Adc_t *out, ADC_TypeDef *regs, const Adc_Config *config) {
 
 Adc_Result_t adc_sample_time(Adc_t *adc, const uint8_t channel, const ADC_SAMPLE_TIME time) {
 
-    if (adc == nullptr) {
+    if (adc == nullptr || adc->common == nullptr) {
         return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_NULL, 0u);
     }
 
     if (channel > ADC_CHANNEL_MAX || time > ADC_SAMPLE_480_CYCLES) {
         return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_CONFIG, channel > ADC_CHANNEL_MAX ? channel : time);
+    }
+
+    const uint32_t min_ns = internal_min_ns(channel);
+
+    if (min_ns != 0u) {
+        // the divider as it is set now, not as it was when this handle was made
+        auto const prescaler = (ADC_PRESCALER)((adc->common->CCR & ADC_CCR_ADCPRE_Msk) >> ADC_CCR_ADCPRE_Pos);
+        const uint64_t needed = cycles_for(min_ns, adc_clock_hz(adc->pclk2_hz, prescaler));
+
+        if (sample_cycles[time] < needed) {
+            return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_CONFIG, needed);
+        }
     }
 
     // channels 0..9 are in SMPR2, 10..18 in SMPR1, three bits each

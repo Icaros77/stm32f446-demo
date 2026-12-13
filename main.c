@@ -5,7 +5,10 @@
 #include <stddef.h>
 
 #include "stm32f4xx.h"
+#include "common.h"
 #include "fault.h"
+#include "adc_monitor.h"
+#include "board_adc1.h"
 #include "board_clock.h"
 #include "board_fail.h"
 #include "board_i2c1.h"
@@ -23,13 +26,20 @@ __attribute__((used))
 static ErrorFrameStatus error_frame_status = {0};
 
 // What the LED blinks when the firmware cannot start. A failing board step blinks its own
-// BOARD_STATUS value (1 clock, 2 systick, 3 usart2, 4 i2c1, 5 pwm); the rest start at 10.
+// BOARD_STATUS value (1 clock, 2 systick, 3 usart2, 4 i2c1, 5 pwm, 9 adc1); the rest start at 10.
 enum {
     FAIL_SERIAL = 10,
     FAIL_MPU6050,
     FAIL_SERVO,
     FAIL_APP,
+    FAIL_ADC_MONITOR,
 };
+
+// The potentiometer is on the Nucleo's A1 pin: PA1, ADC1 channel 1 (PA0 is the servo's)
+constexpr uint8_t POTENTIOMETER_CHANNEL = 1u;
+
+// How often the analog readings are written to the serial port
+constexpr uint32_t ADC_REPORT_PERIOD_MS = 1000u;
 
 static RCC_Clocks clocks = {0};
 static Uart_t usart2;
@@ -39,6 +49,25 @@ static Serial_t serial2;
 static I2c_t i2c1;
 static Pwm_t pwm;
 static App_t app;
+static Adc_t adc1;
+static Adc_Monitor_t adc_monitor;
+static uint32_t last_adc_report_ms;
+
+// What this firmware reads from ADC1 and for how long it samples each: the potentiometer, then the
+// internal reference and the temperature sensor, whose sampling times the monitor knows.
+static const Board_Adc_Channel adc_channels[] = {
+    {.channel = POTENTIOMETER_CHANNEL, .sample_time = ADC_MONITOR_POTENTIOMETER_SAMPLE_TIME},
+    {.channel = ADC_CHANNEL_VREFINT, .sample_time = ADC_MONITOR_INTERNAL_SAMPLE_TIME},
+    {.channel = ADC_CHANNEL_TEMPERATURE, .sample_time = ADC_MONITOR_INTERNAL_SAMPLE_TIME},
+};
+
+// 12 bit, and the fastest ADC clock the chip allows (APB2 / 4 = 22.5 MHz)
+static const Board_Adc1_Config adc1_config = {
+    .adc = {.resolution = ADC_RES_12BIT},
+    .prescaler = ADC_PRESCALER_DIV4,
+    .channels = adc_channels,
+    .channel_count = sizeof adc_channels / sizeof adc_channels[0],
+};
 
 [[maybe_unused]]
 static void fault_bus(void) {
@@ -62,6 +91,49 @@ static void fault_undef(void) {
 static void fault_state(void) {
     auto const f = (void (*)())0x08000000u;
     f();
+}
+
+// ADC1 for the potentiometer and the internal channels, and the monitor on top of it
+static void analog_init(void) {
+
+    auto const adc1_result = board_adc1_init(&adc1, &clocks, &adc1_config);
+
+    if (adc1_result.status != BOARD_OK) {
+        board_fail(adc1_result.status);
+    }
+
+    const Adc_Monitor_Config monitor_config = {
+        .factory = adc_factory_read(),
+        .potentiometer_channel = POTENTIOMETER_CHANNEL,
+        .countdown = COMMON_WAIT_DEFAULT,
+    };
+
+    if (adc_monitor_init(&adc_monitor, &adc1, &monitor_config, systick_get_ticks()).status != ADC_MONITOR_OK) {
+        board_fail(FAIL_ADC_MONITOR);
+    }
+}
+
+// Once per ADC_REPORT_PERIOD_MS: measure and write the line. A round that fails (the internal
+// channels are not up yet, or a conversion timed out) is skipped, and the next one is a period later.
+static void analog_step(const uint32_t now_ms) {
+
+    if (now_ms - last_adc_report_ms < ADC_REPORT_PERIOD_MS) {
+        return;
+    }
+
+    // set before measuring: a round that keeps failing must not be retried on every pass of the loop
+    last_adc_report_ms = now_ms;
+
+    Adc_Reading_t reading;
+
+    if (adc_monitor_measure(&adc_monitor, now_ms, &reading).status != ADC_MONITOR_OK) {
+        return;
+    }
+
+    char line[64];
+    const size_t len = adc_monitor_format_line(&reading, line, sizeof line);
+
+    (void)serial_write(&serial2, (const uint8_t *)line, len);
 }
 
 int main(void) {
@@ -119,6 +191,8 @@ int main(void) {
         board_fail(pwm_result.status);
     }
 
+    analog_init();
+
     switch (app_init(&app, &i2c1, &pwm, &serial2)) {
         case APP_OK: break;
         case APP_ERR_MPU6050: board_fail(FAIL_MPU6050);
@@ -129,6 +203,8 @@ int main(void) {
     bool led_on = false;
 
     for (;;) {
+
+        analog_step(systick_get_ticks());
 
         if (app_step(&app, systick_get_ticks())) {
             led_on = !led_on;

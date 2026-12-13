@@ -103,8 +103,8 @@ constexpr uint32_t ADC_MIN_SAMPLE_NS_TEMPERATURE = 10000u;
 constexpr uint32_t ADC_MIN_SAMPLE_NS_VREFINT = 10000u;
 constexpr uint32_t ADC_MIN_SAMPLE_NS_VBAT = 5000u;
 
-// Where the factory stored what VREFINT read at 3.3 V (a 16-bit value, 12 bit resolution). The
-// board reads it and hands it to adc_convert.
+// Where the factory stored what VREFINT read at 3.3 V (a 16-bit value, 12 bit resolution).
+// adc_factory_read (adc_units.h) reads it.
 constexpr uintptr_t ADC_VREFINT_CAL_ADDRESS = 0x1FFF7A2Au;
 
 // The temperature sensor's reading at 30 and at 110 degrees C, VDDA = 3.3 V, also 16-bit values
@@ -117,6 +117,8 @@ typedef struct {
 
 typedef struct {
     ADC_TypeDef *regs;
+    ADC_Common_TypeDef *common;     // the block all the ADCs share: the clock and the internal channels
+    uint32_t pclk2_hz;              // the APB2 clock the ADC clock is divided from
     Adc_Config config;
 } Adc_t;
 
@@ -129,13 +131,6 @@ uint32_t adc_clock_hz(uint32_t pclk2_hz, ADC_PRESCALER prescaler);
 [[nodiscard]]
 Adc_Result_t adc_common_init(ADC_Common_TypeDef *common, ADC_PRESCALER prescaler, uint32_t pclk2_hz);
 
-// Switches the internal channels in `channels` (a set of ADC_INTERNAL) on and all the others off.
-// ADC_ERR_CONFIG for the temperature sensor together with VBAT, and for bits that are no channel;
-// nothing is written then. An internal channel needs time to start (the temperature sensor up to
-// 10 us) before its first reading is valid: the caller waits.
-[[nodiscard]]
-Adc_Result_t adc_internal_select(ADC_Common_TypeDef *common, uint8_t channels);
-
 // The smallest sampling time that lasts at least `min_ns` at an ADC clock of `adc_clock_hz`.
 // ADC_ERR_CONFIG (code: the cycles it would need) when even 480 cycles is too short. `out` is
 // only written on ADC_OK.
@@ -145,11 +140,29 @@ Adc_Result_t adc_sample_time_for(uint32_t min_ns, uint32_t adc_clock_hz, ADC_SAM
 // Powers the ADC on in single-conversion mode: one channel at a time, started by software, result
 // right-aligned, no scan, no interrupts, no DMA. The settings of CR1 and CR2 are written whole.
 // The chip needs a few microseconds after this before it converts (tSTAB, check the datasheet);
-// the caller waits. `out` is only written on ADC_OK.
+// the caller waits. `common` is the shared block this ADC belongs to (the clock divider is set
+// there by adc_common_init, before the ADC is used). `pclk2_hz` is the APB2 clock: with the divider
+// found in `common` it gives the ADC clock, which adc_sample_time needs. ADC_ERR_CONFIG when it is
+// 0. `out` is only written on ADC_OK.
 [[nodiscard]]
-Adc_Result_t adc_init(Adc_t *out, ADC_TypeDef *regs, const Adc_Config *config);
+Adc_Result_t adc_init(
+    Adc_t *out, ADC_TypeDef *regs, ADC_Common_TypeDef *common, const Adc_Config *config, uint32_t pclk2_hz
+);
+
+// Switches the internal channels in `channels` (a set of ADC_INTERNAL) on and all the others off,
+// in the block the ADC shares with the others.
+// ADC_ERR_CONFIG for the temperature sensor together with VBAT, and for bits that are no channel;
+// nothing is written then. An internal channel needs time to start (the temperature sensor up to
+// 10 us) before its first reading is valid: the caller waits.
+[[nodiscard]]
+Adc_Result_t adc_internal_select(Adc_t *adc, uint8_t channels);
 
 // Sets how long `channel` (0 .. ADC_CHANNEL_MAX) is sampled and leaves the other channels alone.
+// The internal channels have a minimum in the datasheet, and a time under it gives a wrong reading
+// and no error, so it is refused here: ADC_ERR_CONFIG (code: the cycles needed at the ADC clock the
+// divider in the shared block gives right now) and nothing is written. Channel 17 needs
+// ADC_MIN_SAMPLE_NS_VREFINT; channel 18 is the temperature sensor and VBAT, and takes the longer of
+// the two minimums, since which of them is switched on is not known here.
 [[nodiscard]]
 Adc_Result_t adc_sample_time(Adc_t *adc, uint8_t channel, ADC_SAMPLE_TIME time);
 
