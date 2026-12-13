@@ -137,6 +137,11 @@ drivers  ->  board, serial  ->  app / bootloader  ->  main.c
 
 - No hidden global state in a library. State lives in a struct the caller owns, and the
   storage (buffers, handles) is passed in. The only globals are in `main.c`.
+  One exception, in `board` only: a peripheral with a fixed role here (USART2, I2C1, TIM2) has a
+  `static atomic_flag`, and each stream of DMA1 a bit in one atomic byte, that records it was
+  given away. A second
+  `_init` answers `BOARD_ERR_TAKEN` and a `_release` hands it back. The hardware is a singleton,
+  and the flag is that fact in code. A driver never has one: it serves any instance.
 - Data shared with an interrupt handler is `volatile`, and every access outside the
   handler that must not be torn is in a short critical section or is a single word.
 - An interrupt handler stays small: it reads flags, moves bytes and sets counters.

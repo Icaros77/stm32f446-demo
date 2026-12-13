@@ -6,6 +6,11 @@
 #include "board_internal.h"
 #include "gpio.h"
 
+#include <stdatomic.h>
+
+// static storage is a clear flag: nobody has taken TIM2 yet
+static atomic_flag taken;
+
 Board_Result_t board_pwm_init(Pwm_t *out, const RCC_Clocks *clocks, const PWM_Config *config) {
 
     if (out == nullptr || clocks == nullptr || config == nullptr) {
@@ -19,6 +24,10 @@ Board_Result_t board_pwm_init(Pwm_t *out, const RCC_Clocks *clocks, const PWM_Co
         return RESULT_FAILED(BOARD_ERR_PWM, 0u);
     }
 
+    if (atomic_flag_test_and_set(&taken)) {
+        return RESULT_FAILED(BOARD_ERR_TAKEN, BOARD_TIM2);
+    }
+
     rcc_enable_gpioa(RCC);
     rcc_enable_tim2(RCC);
 
@@ -27,8 +36,13 @@ Board_Result_t board_pwm_init(Pwm_t *out, const RCC_Clocks *clocks, const PWM_Co
     auto const pwm_status = pwm_init(out, TIM2, 1u, config, timer_clock_hz);
 
     if (pwm_status != PWM_OK) {
+        atomic_flag_clear(&taken);
         return RESULT_FAILED(BOARD_ERR_PWM, pwm_status);
     }
 
     return RESULT_OK();
+}
+
+void board_pwm_release(void) {
+    atomic_flag_clear(&taken);
 }

@@ -356,6 +356,41 @@ static void test_enable_tim2_writes_only_apb1enr(void) {
     TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
 }
 
+/* ---------------------------------------------------------------- */
+/* rcc_enable_dma1                                                   */
+/*                                                                   */
+/* DMA1 is on AHB1: its clock-enable bit is bit 21 of AHB1ENR        */
+/* (0x00200000), worked out from the reference manual.               */
+/* ---------------------------------------------------------------- */
+
+static void test_enable_dma1_sets_bit_21_of_ahb1enr(void) {
+    rcc_enable_dma1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00200000u, rcc.AHB1ENR);
+}
+
+static void test_enable_dma1_keeps_the_other_ahb1_clocks_enabled(void) {
+    rcc.AHB1ENR = 0x00400001u;      // DMA2 (bit 22) and GPIOA (bit 0)
+
+    rcc_enable_dma1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00600001u, rcc.AHB1ENR);
+}
+
+static void test_enable_dma1_does_not_enable_dma2(void) {
+    rcc_enable_dma1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, rcc.AHB1ENR & 0x00400000u);
+}
+
+static void test_enable_dma1_writes_only_ahb1enr(void) {
+    RCC_TypeDef untouched = {0};
+    rcc_enable_dma1(&rcc);
+    rcc.AHB1ENR = 0;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
+}
+
 int main(void) {
 
     UNITY_BEGIN();
@@ -397,6 +432,10 @@ int main(void) {
     RUN_TEST(test_mco1_enable_maps_every_source_to_its_bit_pattern);
     RUN_TEST(test_mco1_enable_maps_every_prescaler_to_its_bit_pattern);
     RUN_TEST(test_mco1_enable_writes_only_cfgr);
+    RUN_TEST(test_enable_dma1_sets_bit_21_of_ahb1enr);
+    RUN_TEST(test_enable_dma1_keeps_the_other_ahb1_clocks_enabled);
+    RUN_TEST(test_enable_dma1_does_not_enable_dma2);
+    RUN_TEST(test_enable_dma1_writes_only_ahb1enr);
 
     return UNITY_END();
 }

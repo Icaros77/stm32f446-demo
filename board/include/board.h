@@ -20,10 +20,32 @@ typedef enum : uint8_t {
     BOARD_ERR_USART2,
     BOARD_ERR_I2C1,
     BOARD_ERR_PWM,
+    BOARD_ERR_TAKEN,        // the peripheral was already given away; `code` says which
+    BOARD_ERR_DMA,
 } BOARD_STATUS;
 
+// Which peripheral a result is about: the `code` of a BOARD_ERR_TAKEN.
+typedef enum : uint8_t {
+    BOARD_USART2 = 1u,
+    BOARD_I2C1,
+    BOARD_TIM2,
+    BOARD_DMA1_STREAM0 = 0x10u,         // the eight streams of DMA1, in order
+    BOARD_DMA1_STREAM1,
+    BOARD_DMA1_STREAM2,
+    BOARD_DMA1_STREAM3,
+    BOARD_DMA1_STREAM4,
+    BOARD_DMA1_STREAM5,
+    BOARD_DMA1_STREAM6,
+    BOARD_DMA1_STREAM7,
+} BOARD_PERIPHERAL;
+
+// A peripheral that has a hard-wired role here (USART2, I2C1, TIM2) is given away once: its
+// init fills a handle and keeps a claim flag, and a second init answers BOARD_ERR_TAKEN without
+// touching anything. The matching `_release` hands it back. Two handles on the same registers
+// would be a bug the compiler cannot see.
+//
 // status: which step failed. code: the driver's own status (0 when board itself refused the
-// arguments). line: where in board it was decided. source is left 0, like in Flash_Result_t.
+// arguments, the BOARD_PERIPHERAL for BOARD_ERR_TAKEN). line: where in board it was decided. source is left 0, like in Flash_Result_t.
 typedef struct {
     BOARD_STATUS status;
     uint32_t source;

@@ -71,6 +71,9 @@ typedef struct {
     uint32_t apb2_hz;
 } RCC_Clocks;
 
+
+// TODO Need to add a proper Rcc_t wrapper that contains various information
+
 [[nodiscard]]
 bool rcc_clocks_read(const RCC_TypeDef *rcc, uint32_t hse_hz, RCC_Clocks *clocks);
 
@@ -96,6 +99,7 @@ void rcc_enable_gpioa(RCC_TypeDef *rcc);
 void rcc_enable_gpiob(RCC_TypeDef *rcc);
 void rcc_enable_gpioc(RCC_TypeDef *rcc);
 
+void rcc_enable_dma1(RCC_TypeDef *rcc);
 
 #define RCC_CONFIG_180MHZ ((RCC_Config){ \
     .hse_hz = 8000000u, \
