@@ -89,6 +89,7 @@ typedef struct {
     DMA_TypeDef *controller;
     DMA_Stream_TypeDef *stream;
     uint8_t index;              // 0..7: the stream's number on its controller
+    Dma_Config config;          // what dma_init was given, so a user can check the stream suits it
 } Dma_t;
 
 // Writes the stream's control register from `config`: channel, direction, priority, circular
@@ -114,6 +115,11 @@ Dma_Result_t dma_start(Dma_t *dma, uintptr_t peripheral, uint8_t *memory, uint16
 // it is in the middle of). A stream that is already stopped answers DMA_OK at once.
 [[nodiscard]]
 Dma_Result_t dma_stop(Dma_t *dma);
+
+// Is the stream enabled? In normal mode the chip clears EN by itself when the count reaches 0, so
+// this is how to tell a transfer is still going. A null handle is not running.
+[[nodiscard]]
+bool dma_is_running(const Dma_t *dma);
 
 // How many bytes are still to go. In circular mode the write position in the buffer is
 // the buffer size minus this.

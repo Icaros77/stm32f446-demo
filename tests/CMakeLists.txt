@@ -66,11 +66,11 @@ add_unity_test(gpio
 )
 
 add_unity_test(board
-        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
         INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
         ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
-        ${FW}/drivers/dma/include
-        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1
+        ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 uart_dma_init
 )
 
 add_unity_test(app
@@ -151,6 +151,14 @@ add_unity_test(dma
         SOURCES ${FW}/drivers/dma/dma.c
         INCLUDES ${FW}/drivers/dma/include ${FW}/common/include
         WRAPS common_wait_for
+)
+
+# uart_dma runs the real uart and dma drivers on fake registers; dma_start and common_wait_for are
+# wrapped only to note what CR3 held at the moment (the order of start and stop is the point)
+add_unity_test(uart_dma
+        SOURCES ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/uart/uart.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/uart_dma/include ${FW}/drivers/uart/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS dma_start common_wait_for
 )
 
 add_unity_test(ring_buffer

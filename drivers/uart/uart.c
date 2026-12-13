@@ -165,6 +165,26 @@ bool uart_irq_enabled(const Uart_t *uart, const UART_IRQ irq) {
     return (uart->regs->CR1 & (uint32_t)irq) == (uint32_t)irq;
 }
 
+// What CR3 gets for a set of requests: the requests themselves, and EIE together with RX.
+[[nodiscard]]
+static uint32_t dma_cr3_bits(const UART_DMA requests) {
+    const uint32_t bits = (uint32_t)requests & (UART_DMA_RX | UART_DMA_TX);
+
+    return (bits & UART_DMA_RX) != 0u ? (bits | USART_CR3_EIE_Msk) : bits;
+}
+
+void uart_dma_enable(Uart_t *uart, const UART_DMA requests) {
+    uart->regs->CR3 |= dma_cr3_bits(requests);
+}
+
+void uart_dma_disable(Uart_t *uart, const UART_DMA requests) {
+    uart->regs->CR3 &= ~dma_cr3_bits(requests);
+}
+
+uintptr_t uart_data_address(const Uart_t *uart) {
+    return (uintptr_t)&uart->regs->DR;
+}
+
 Uart_Result_t uart_wait_tx_complete(const Uart_t *uart, const uint32_t countdown) {
 
     if (!common_wait_for(&uart->regs->SR, USART_SR_TC_Msk, USART_SR_TC_Msk, countdown)) {

@@ -22,14 +22,17 @@ The logging layer is postponed on purpose.
 
 ## 1. Firmware infrastructure
 
-- [x] **DMA driver** (`drivers/dma`): one stream, host-tested (38 tests), the clock enable.
+- [x] **DMA driver** (`drivers/dma`): one stream, host-tested (42 tests), the clock enable.
 - [x] `board_dma1`: the eight streams of DMA1 with a claim per stream, the clock and the
       NVIC line (11 tests).
-- [ ] **DMA for the UART.** The `uart` hooks (DMAR and DMAT in CR3, the data register address,
-      the IDLE flag and interrupt), `board_usart2_dma_init` (DMA1 stream 5 is RX and stream 6
-      is TX, channel 4: check RM0390), and the DMA data path in `serial`: circular RX filled by DMA and read
-      through `NDTR`, TX from the ring in contiguous pieces, overrun detection with the half
-      and full transfer interrupts, and the UART error interrupt (EIE).
+- [ ] **DMA for the UART.** Done: the `uart` hooks (`uart_dma_enable` / `_disable` for DMAR and
+      DMAT, EIE tied to RX, `uart_data_address`), the `uart_dma` driver that pairs a UART with
+      its streams (start and stop in the right order, config checks, `rx_head`), and
+      `board_usart2_dma_init` (stream 5 is RX and stream 6 is TX, channel 4; the table is from
+      memory, check it against RM0390). Left: the DMA data path in `serial`: RX filled by DMA
+      and read through `uart_dma_rx_head`, TX from the ring in contiguous pieces, overrun
+      detection with the half and full transfer interrupts, and the error interrupt feeding
+      `Serial_Stats_t`; the IDLE flag and interrupt, if anything ends up using them.
 - [ ] DMA for the SPI display, when there is one.
 - [ ] **Logging layer.** Fill the `source` field of the result structs, replace the blink codes
       where a sink exists, sinks as a vtable with one target per sink driver. Needs one central

@@ -14,6 +14,7 @@
 #include "board_mco1.h"
 #include "board_pwm.h"
 #include "board_usart2.h"
+#include "board_usart2_dma.h"
 #include "gpio.h"
 #include "systick.h"
 
@@ -29,7 +30,7 @@ typedef enum {
     EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2, EV_RCC_DMA1,
     EV_MCO1, EV_CLOCK_INIT, EV_SYSTICK_INIT,
     EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
-    EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT,
+    EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT, EV_UART_DMA_INIT,
     EV_NVIC_ENABLE,
 } EV;
 
@@ -64,6 +65,11 @@ static Uart_Result_t uart_result;
 static I2C_STATUS i2c_result;
 static PWM_STATUS pwm_result;
 static Dma_Result_t dma_result;
+static Uart_Dma_Result_t uart_dma_result;
+static Dma_Config seen_stream_config[8];     // what dma_init was given, by stream
+static const void *seen_pair_uart;
+static const void *seen_pair_rx;
+static const void *seen_pair_tx;
 static bool pin_is_low;
 static RCC_Config seen_rcc_config;
 static const void *seen_out;
@@ -148,10 +154,19 @@ Dma_Result_t __wrap_dma_init(
     Dma_t *out, DMA_TypeDef *controller, DMA_Stream_TypeDef *stream, const uint8_t index, const Dma_Config *config
 ) {
     record(EV_DMA_INIT, stream, index, config->irq);
+    seen_stream_config[index & 7u] = *config;
     seen_out = out;
     seen_controller = controller;
     seen_config = config;
     return dma_result;
+}
+
+Uart_Dma_Result_t __wrap_uart_dma_init(Uart_Dma_t *out, Uart_t *uart, Dma_t *rx, Dma_t *tx) {
+    record(EV_UART_DMA_INIT, out, rx != nullptr ? 1u : 0u, tx != nullptr ? 1u : 0u);
+    seen_pair_uart = uart;
+    seen_pair_rx = rx;
+    seen_pair_tx = tx;
+    return uart_dma_result;
 }
 
 void NVIC_EnableIRQ(const IRQn_Type irq) { record(EV_NVIC_ENABLE, nullptr, (uint32_t)irq, 0u); }
@@ -169,6 +184,9 @@ void setUp(void) {
     i2c_result = I2C_OK;
     pwm_result = PWM_OK;
     dma_result = (Dma_Result_t){.status = DMA_OK};
+    uart_dma_result = (Uart_Dma_Result_t){.status = UART_DMA_OK};
+    memset(seen_stream_config, 0, sizeof seen_stream_config);
+    seen_pair_uart = seen_pair_rx = seen_pair_tx = nullptr;
     seen_controller = nullptr;
     pin_is_low = false;
     seen_out = nullptr;
@@ -777,6 +795,220 @@ void test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5(void) {
     TEST_ASSERT_EQUAL_UINT32(7u, (uint32_t)count);
 }
 
+/* ---- usart2 on dma1: stream 5 is RX and stream 6 is TX, channel 4 (RM0390) ---- */
+
+// bit 2 TEIE 0x4, bit 3 HTIE 0x8, bit 4 TCIE 0x10; stream 5 at 0x40026088, stream 6 at 0x400260A0
+#define RX_IRQS_LITERAL 0x1Cu
+#define TX_IRQS_LITERAL 0x14u
+
+static Uart_t usart_handle;
+static Uart_Dma_t pair;
+static Dma_t rx_handle;
+static Dma_t tx_handle;
+
+static bool stream_is_free(const uint8_t stream) {
+    Dma_t probe;
+    const Dma_Config config = dma_config(0u);
+    const Board_Result_t result = board_dma1_stream_init(&probe, stream, &config);
+
+    if (result.status == BOARD_OK) {
+        board_dma1_stream_release(stream);
+        return true;
+    }
+
+    return false;
+}
+
+void test_usart2_dma_init_takes_stream_5_then_stream_6_then_pairs_them_with_the_uart(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle).status);
+
+    TEST_ASSERT_EQUAL_UINT32(7u, (uint32_t)count);
+    expect(0, EV_RCC_DMA1, RCC, 0u, 0u);
+    expect(1, EV_DMA_INIT, (const void *)0x40026088u, 5u, RX_IRQS_LITERAL);
+    expect(2, EV_NVIC_ENABLE, nullptr, 16u, 0u);
+    expect(3, EV_RCC_DMA1, RCC, 0u, 0u);
+    expect(4, EV_DMA_INIT, (const void *)0x400260A0u, 6u, TX_IRQS_LITERAL);
+    expect(5, EV_NVIC_ENABLE, nullptr, 17u, 0u);
+    expect(6, EV_UART_DMA_INIT, &pair, 1u, 1u);
+    TEST_ASSERT_EQUAL_PTR(&usart_handle, seen_pair_uart);
+    TEST_ASSERT_EQUAL_PTR(&rx_handle, seen_pair_rx);
+    TEST_ASSERT_EQUAL_PTR(&tx_handle, seen_pair_tx);
+}
+
+void test_usart2_dma_init_sets_rx_up_as_circular_peripheral_to_memory_on_channel_4(void) {
+    (void)board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    const Dma_Config rx = seen_stream_config[5];
+    TEST_ASSERT_EQUAL_UINT8(4u, rx.channel);
+    TEST_ASSERT_EQUAL(DMA_DIR_PERIPHERAL_TO_MEMORY, rx.direction);
+    TEST_ASSERT_TRUE(rx.circular);
+    TEST_ASSERT_EQUAL(DMA_PRIORITY_HIGH, rx.priority);
+}
+
+void test_usart2_dma_init_sets_tx_up_as_normal_memory_to_peripheral_on_channel_4(void) {
+    (void)board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    const Dma_Config tx = seen_stream_config[6];
+    TEST_ASSERT_EQUAL_UINT8(4u, tx.channel);
+    TEST_ASSERT_EQUAL(DMA_DIR_MEMORY_TO_PERIPHERAL, tx.direction);
+    TEST_ASSERT_FALSE(tx.circular);
+    TEST_ASSERT_EQUAL(DMA_PRIORITY_MEDIUM, tx.priority);
+}
+
+void test_usart2_dma_init_with_only_rx_takes_only_stream_5(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, nullptr).status);
+
+    expect(1, EV_DMA_INIT, (const void *)0x40026088u, 5u, RX_IRQS_LITERAL);
+    expect(3, EV_UART_DMA_INIT, &pair, 1u, 0u);
+    TEST_ASSERT_EQUAL_UINT32(4u, (uint32_t)count);
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+}
+
+void test_usart2_dma_init_with_only_tx_takes_only_stream_6(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, nullptr, &tx_handle).status);
+
+    expect(1, EV_DMA_INIT, (const void *)0x400260A0u, 6u, TX_IRQS_LITERAL);
+    expect(3, EV_UART_DMA_INIT, &pair, 0u, 1u);
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+}
+
+void test_usart2_dma_init_with_bad_arguments_touches_nothing_and_takes_nothing(void) {
+    const Board_Result_t no_streams = board_usart2_dma_init(&pair, &usart_handle, nullptr, nullptr);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2_DMA, no_streams.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, no_streams.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, no_streams.line);
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2_DMA, board_usart2_dma_init(nullptr, &usart_handle, &rx_handle, &tx_handle).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2_DMA, board_usart2_dma_init(&pair, nullptr, &rx_handle, &tx_handle).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+}
+
+void test_usart2_dma_init_when_stream_5_is_taken_says_which_and_goes_no_further(void) {
+    Dma_t other;
+    const Dma_Config config = dma_config(0u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&other, 5u, &config).status);
+    count = 0u;
+
+    const Board_Result_t result = board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_DMA1_STREAM5, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+}
+
+void test_usart2_dma_init_when_stream_6_is_taken_gives_stream_5_back(void) {
+    Dma_t other;
+    const Dma_Config config = dma_config(0u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&other, 6u, &config).status);
+
+    const Board_Result_t result = board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_DMA1_STREAM6, result.code);
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_FALSE(stream_is_free(6u));          // still the other owner's
+}
+
+void test_usart2_dma_init_failing_on_tx_does_not_give_back_a_stream_5_it_did_not_take(void) {
+    Dma_t holder_5;
+    Dma_t holder_6;
+    const Dma_Config config = dma_config(0u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&holder_5, 5u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&holder_6, 6u, &config).status);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_usart2_dma_init(&pair, &usart_handle, nullptr, &tx_handle).status);
+
+    TEST_ASSERT_FALSE(stream_is_free(5u));
+}
+
+void test_usart2_dma_init_when_the_dma_refuses_carries_its_status_and_takes_nothing(void) {
+    dma_result = (Dma_Result_t){.status = DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(DMA_ERR_CONFIG, result.code);
+    dma_result = (Dma_Result_t){.status = DMA_OK};          // the probe below goes through the same fake
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+}
+
+void test_usart2_dma_init_when_the_pairing_fails_carries_its_status_and_gives_both_back(void) {
+    uart_dma_result = (Uart_Dma_Result_t){.status = UART_DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(UART_DMA_ERR_CONFIG, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+}
+
+void test_usart2_dma_init_twice_is_taken(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle).status);
+
+    const Board_Result_t again = board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, again.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_DMA1_STREAM5, again.code);
+}
+
+void test_usart2_dma_release_gives_back_the_streams_the_pair_holds(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle).status);
+    pair = (Uart_Dma_t){.uart = &usart_handle, .rx = &rx_handle, .tx = &tx_handle};
+
+    board_usart2_dma_release(&pair);
+
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_TRUE(stream_is_free(6u));
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle).status);
+}
+
+void test_usart2_dma_release_of_a_receive_only_pair_leaves_stream_6_alone(void) {
+    Dma_t holder_6;
+    const Dma_Config config = dma_config(0u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&holder_6, 6u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, nullptr).status);
+    pair = (Uart_Dma_t){.uart = &usart_handle, .rx = &rx_handle};
+
+    board_usart2_dma_release(&pair);
+
+    TEST_ASSERT_TRUE(stream_is_free(5u));
+    TEST_ASSERT_FALSE(stream_is_free(6u));
+}
+
+void test_usart2_dma_release_of_null_changes_nothing(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_dma_init(&pair, &usart_handle, &rx_handle, &tx_handle).status);
+
+    board_usart2_dma_release(nullptr);
+
+    TEST_ASSERT_FALSE(stream_is_free(5u));
+    TEST_ASSERT_FALSE(stream_is_free(6u));
+}
+
+// the usart2 on dma1 tests, run from main: keeps main under the size rule
+static void run_usart2_dma_tests(void) {
+    RUN_TEST(test_usart2_dma_init_takes_stream_5_then_stream_6_then_pairs_them_with_the_uart);
+    RUN_TEST(test_usart2_dma_init_sets_rx_up_as_circular_peripheral_to_memory_on_channel_4);
+    RUN_TEST(test_usart2_dma_init_sets_tx_up_as_normal_memory_to_peripheral_on_channel_4);
+    RUN_TEST(test_usart2_dma_init_with_only_rx_takes_only_stream_5);
+    RUN_TEST(test_usart2_dma_init_with_only_tx_takes_only_stream_6);
+    RUN_TEST(test_usart2_dma_init_with_bad_arguments_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_usart2_dma_init_when_stream_5_is_taken_says_which_and_goes_no_further);
+    RUN_TEST(test_usart2_dma_init_when_stream_6_is_taken_gives_stream_5_back);
+    RUN_TEST(test_usart2_dma_init_failing_on_tx_does_not_give_back_a_stream_5_it_did_not_take);
+    RUN_TEST(test_usart2_dma_init_when_the_dma_refuses_carries_its_status_and_takes_nothing);
+    RUN_TEST(test_usart2_dma_init_when_the_pairing_fails_carries_its_status_and_gives_both_back);
+    RUN_TEST(test_usart2_dma_init_twice_is_taken);
+    RUN_TEST(test_usart2_dma_release_gives_back_the_streams_the_pair_holds);
+    RUN_TEST(test_usart2_dma_release_of_a_receive_only_pair_leaves_stream_6_alone);
+    RUN_TEST(test_usart2_dma_release_of_null_changes_nothing);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_clock_init_starts_the_180_mhz_clock_and_then_systick_at_hclk);
@@ -826,5 +1058,7 @@ int main(void) {
     RUN_TEST(test_dma1_stream_init_with_bad_arguments_touches_nothing_and_takes_nothing);
     RUN_TEST(test_dma1_release_of_a_stream_out_of_range_changes_nothing);
     RUN_TEST(test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5);
+    run_usart2_dma_tests();
+
     return UNITY_END();
 }

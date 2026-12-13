@@ -22,6 +22,7 @@ typedef enum : uint8_t {
     BOARD_ERR_PWM,
     BOARD_ERR_TAKEN,        // the peripheral was already given away; `code` says which
     BOARD_ERR_DMA,
+    BOARD_ERR_USART2_DMA,   // pairing USART2 with its streams failed; `code` is the UART_DMA_STATUS
 } BOARD_STATUS;
 
 // Which peripheral a result is about: the `code` of a BOARD_ERR_TAKEN.

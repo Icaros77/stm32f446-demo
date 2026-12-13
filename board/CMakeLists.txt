@@ -6,7 +6,8 @@ add_library(board STATIC
         board_i2c1.c
         board_pwm.c
         board_dma1.c
+        board_usart2_dma.c
         board_mco1.c
         board_fail.c)
 target_include_directories(board PUBLIC include)
-target_link_libraries(board PUBLIC rcc i2c uart pwm dma regs PRIVATE mcu gpio systick common)
+target_link_libraries(board PUBLIC rcc i2c uart pwm dma uart_dma regs PRIVATE mcu gpio systick common)
