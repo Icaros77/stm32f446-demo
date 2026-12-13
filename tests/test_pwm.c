@@ -103,8 +103,8 @@ static void test_non_integer_period_is_truncated(void) {
 static void test_null_arguments(void) {
     PWM_Config cfg = {.freq_hz = 50u, .tick_hz = 1000000u};
 
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(90000000u, NULL, &timing));
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(90000000u, &cfg, NULL));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(90000000u, nullptr, &timing));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(90000000u, &cfg, nullptr));
     TEST_ASSERT_EQUAL_UINT16(SENT_PSC, timing.psc);
 }
 
@@ -144,7 +144,7 @@ static void test_freq_too_high_boundaries(void) {
 // ---- precedence: two faults at once, the earlier rule wins ----
 
 static void test_null_beats_everything(void) {
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(0u, NULL, NULL));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_calc_timing(0u, nullptr, nullptr));
 }
 
 static void test_clock_zero_beats_tick_zero_and_freq_zero(void) {
@@ -278,9 +278,9 @@ static void test_init_failure_leaves_the_timer_and_handle_untouched(void) {
 static void test_init_null_arguments(void) {
     const TIM_TypeDef zero = {0};
 
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(NULL, &tim, 1, &servo_cfg, 90000000u));
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(&pwm, NULL, 1, &servo_cfg, 90000000u));
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(&pwm, &tim, 1, NULL, 90000000u));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(nullptr, &tim, 1, &servo_cfg, 90000000u));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(&pwm, nullptr, 1, &servo_cfg, 90000000u));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_init(&pwm, &tim, 1, nullptr, 90000000u));
     TEST_ASSERT_EQUAL_MEMORY(&zero, &tim, sizeof tim);
 }
 
@@ -331,7 +331,7 @@ static void test_set_pulse_limit_follows_the_timer_arr_register(void) {
 static void test_set_pulse_null_and_unbound_handles(void) {
     Pwm_t unbound = {0};
 
-    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_set_pulse_ticks(NULL, 1500u));
+    TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_set_pulse_ticks(nullptr, 1500u));
     TEST_ASSERT_EQUAL(PWM_ERR_NULL, pwm_set_pulse_ticks(&unbound, 1500u));
 }
 

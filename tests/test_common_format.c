@@ -103,7 +103,7 @@ static void test_zero_capacity_returns_zero(void) {
 }
 
 static void test_null_buffer_returns_zero(void) {
-    TEST_ASSERT_EQUAL_UINT32(0, common_format_i32(5, NULL, 32));
+    TEST_ASSERT_EQUAL_UINT32(0, common_format_i32(5, nullptr, 32));
 }
 
 static void test_successive_calls_build_a_line(void) {

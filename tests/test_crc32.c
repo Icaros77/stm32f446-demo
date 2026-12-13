@@ -52,7 +52,7 @@ static void test_empty_input_is_zero(void) {
 }
 
 static void test_null_with_zero_length_is_zero(void) {
-    TEST_ASSERT_EQUAL_HEX32(0x00000000u, common_crc32(NULL, 0u));
+    TEST_ASSERT_EQUAL_HEX32(0x00000000u, common_crc32(nullptr, 0u));
 }
 
 static void test_single_bytes(void) {
@@ -155,7 +155,7 @@ static void test_update_with_nothing_returns_the_crc_unchanged(void) {
     const uint8_t data[1] = {0};
 
     TEST_ASSERT_EQUAL_HEX32(0u, common_crc32_update(0u, data, 0u));
-    TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, common_crc32_update(0xCBF43926u, NULL, 0u));
+    TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, common_crc32_update(0xCBF43926u, nullptr, 0u));
     TEST_ASSERT_EQUAL_HEX32(0xDEADBEEFu, common_crc32_update(0xDEADBEEFu, data, 0u));
 }
 

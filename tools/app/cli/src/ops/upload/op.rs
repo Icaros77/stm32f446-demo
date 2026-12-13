@@ -1,13 +1,13 @@
-use std::io::Write;
-use std::time::Duration;
+use crate::ops::CommandKind;
 use crate::ops::execute::OpError;
 use crate::ops::helper::{self, parse};
 use crate::ops::parser::CommandArg;
-use crate::ops::CommandKind;
-use crate::protocol::contract::MAX_PAYLOAD_SIZE;
 use crate::peripherals::BaudRate;
+use crate::protocol::contract::MAX_PAYLOAD_SIZE;
 use crate::protocol::{Framer, Protocol, ProtocolError, Refusal, WireCommand};
 use crate::transport::Transport;
+use std::io::Write;
+use std::time::Duration;
 
 pub struct UploadOp;
 
@@ -29,12 +29,11 @@ const WRITE_RETRIES: usize = 3;
 const ERASE_TIMEOUT: Duration = Duration::from_secs(60);
 
 impl UploadOp {
-
     pub fn run(args: Vec<CommandArg>) -> Result<(), OpError> {
-
         let cmd = CommandKind::Upload;
 
-        let path = args.iter()
+        let path = args
+            .iter()
             .find(|arg| arg.is_name(parse::FILE))
             .ok_or(OpError::MissingArgument {
                 cmd,
@@ -71,9 +70,11 @@ impl UploadOp {
 
 /// Refuse files that cannot be an app image before touching the chip
 fn check_image(image: &[u8]) -> Result<(), String> {
-
     if image.len() > APP_SIZE {
-        return Err(format!("the image is {} bytes, the app region is {APP_SIZE}", image.len()));
+        return Err(format!(
+            "the image is {} bytes, the app region is {APP_SIZE}",
+            image.len()
+        ));
     }
 
     if image.len() < IMAGE_HEADER_OFFSET + IMAGE_HEADER_SIZE {
@@ -81,11 +82,15 @@ fn check_image(image: &[u8]) -> Result<(), String> {
     }
 
     let magic = u32::from_le_bytes(
-        image[IMAGE_HEADER_OFFSET..IMAGE_HEADER_OFFSET + 4].try_into().unwrap()
+        image[IMAGE_HEADER_OFFSET..IMAGE_HEADER_OFFSET + 4]
+            .try_into()
+            .unwrap(),
     );
 
     if magic != IMAGE_MAGIC {
-        return Err(format!("no image header at 0x{IMAGE_HEADER_OFFSET:X} (magic 0x{magic:08X})"));
+        return Err(format!(
+            "no image header at 0x{IMAGE_HEADER_OFFSET:X} (magic 0x{magic:08X})"
+        ));
     }
 
     Ok(())
@@ -93,7 +98,6 @@ fn check_image(image: &[u8]) -> Result<(), String> {
 
 /// The flash is programmed in 4-byte words, the last chunk is padded with erased bytes
 fn pad_to_word(mut image: Vec<u8>) -> Vec<u8> {
-
     while !image.len().is_multiple_of(4) {
         image.push(0xFF);
     }
@@ -107,7 +111,6 @@ fn write_chunk<T: Transport, F: Framer>(
     offset: u32,
     data: &[u8],
 ) -> Result<(), ProtocolError> {
-
     let mut payload = Vec::with_capacity(WRITE_OFFSET_SIZE + data.len());
     payload.extend_from_slice(&offset.to_le_bytes());
     payload.extend_from_slice(data);
@@ -116,7 +119,7 @@ fn write_chunk<T: Transport, F: Framer>(
         let reply = proto.transact(WireCommand::Write as u8, &payload)?;
 
         match Refusal::try_from(reply.status) {
-            Err(_) => return Ok(()),                       // OK
+            Err(_) => return Ok(()), // OK
             Ok(Refusal::BadCrc) => continue,
             Ok(refusal) => return Err(ProtocolError::Refused(refusal)),
         }
@@ -134,10 +137,10 @@ fn upload_image<T: Transport, F: Framer>(
     normal_timeout: Duration,
     out: &mut impl Write,
 ) -> Result<(), OpError> {
-
     let cmd = CommandKind::Upload;
 
-    let data = proto.request(WireCommand::Hello, &[])
+    let data = proto
+        .request(WireCommand::Hello, &[])
         .map_err(|error| OpError::Protocol { cmd, error })?;
 
     // version (u8), then the largest payload the bootloader takes (u16, little endian)
@@ -151,7 +154,11 @@ fn upload_image<T: Transport, F: Framer>(
     let max_payload = u16::from_le_bytes([lo, hi]);
 
     // Whole words, and nothing the bootloader would refuse as too long
-    let chunk_size = (usize::from(max_payload).min(MAX_PAYLOAD_SIZE).saturating_sub(WRITE_OFFSET_SIZE)) / 4 * 4;
+    let chunk_size = (usize::from(max_payload)
+        .min(MAX_PAYLOAD_SIZE)
+        .saturating_sub(WRITE_OFFSET_SIZE))
+        / 4
+        * 4;
 
     if chunk_size == 0 {
         return Err(OpError::Failed {
@@ -160,11 +167,21 @@ fn upload_image<T: Transport, F: Framer>(
         });
     }
 
-    let _ = writeln!(out, "erasing app region ({} KiB), this takes a few seconds ...", APP_SIZE / 1024);
+    let _ = writeln!(
+        out,
+        "erasing app region ({} KiB), this takes a few seconds ...",
+        APP_SIZE / 1024
+    );
 
-    proto.set_timeout(ERASE_TIMEOUT).map_err(|error| OpError::Protocol { cmd, error })?;
-    proto.request(WireCommand::Erase, &[]).map_err(|error| OpError::Protocol { cmd, error })?;
-    proto.set_timeout(normal_timeout).map_err(|error| OpError::Protocol { cmd, error })?;
+    proto
+        .set_timeout(ERASE_TIMEOUT)
+        .map_err(|error| OpError::Protocol { cmd, error })?;
+    proto
+        .request(WireCommand::Erase, &[])
+        .map_err(|error| OpError::Protocol { cmd, error })?;
+    proto
+        .set_timeout(normal_timeout)
+        .map_err(|error| OpError::Protocol { cmd, error })?;
 
     let mut sent = 0usize;
 
@@ -188,11 +205,15 @@ fn upload_image<T: Transport, F: Framer>(
 
     let _ = writeln!(out);
 
-    proto.request(WireCommand::Finish, &[]).map_err(|error| OpError::Protocol { cmd, error })?;
+    proto
+        .request(WireCommand::Finish, &[])
+        .map_err(|error| OpError::Protocol { cmd, error })?;
     let _ = writeln!(out, "image verified by the bootloader");
 
     if boot {
-        proto.request(WireCommand::Boot, &[]).map_err(|error| OpError::Protocol { cmd, error })?;
+        proto
+            .request(WireCommand::Boot, &[])
+            .map_err(|error| OpError::Protocol { cmd, error })?;
         let _ = writeln!(out, "booting the app");
     }
 
@@ -204,7 +225,7 @@ mod tests {
 
     mod helper {
         use crate::ops::execute::OpError;
-        use crate::ops::upload::op::{upload_image, IMAGE_HEADER_OFFSET, IMAGE_MAGIC};
+        use crate::ops::upload::op::{IMAGE_HEADER_OFFSET, IMAGE_MAGIC, upload_image};
         use crate::protocol::Protocol;
         use std::time::Duration;
         use test_utils::framer::mocks::LocalFramer;
@@ -229,7 +250,8 @@ mod tests {
 
             // upload_image does not check the header (run() does), small test images have none
             if len >= IMAGE_HEADER_OFFSET + 4 {
-                image[IMAGE_HEADER_OFFSET..IMAGE_HEADER_OFFSET + 4].copy_from_slice(&IMAGE_MAGIC.to_le_bytes());
+                image[IMAGE_HEADER_OFFSET..IMAGE_HEADER_OFFSET + 4]
+                    .copy_from_slice(&IMAGE_MAGIC.to_le_bytes());
             }
 
             image
@@ -259,7 +281,11 @@ mod tests {
         }
 
         /// What upload_image printed
-        pub fn upload(proto: &mut Protocol<LocalTransport, LocalFramer>, image: &[u8], boot: bool) -> Result<String, OpError> {
+        pub fn upload(
+            proto: &mut Protocol<LocalTransport, LocalFramer>,
+            image: &[u8],
+            boot: bool,
+        ) -> Result<String, OpError> {
             let mut out = Vec::new();
 
             let result = upload_image(proto, image, boot, NORMAL, &mut out);
@@ -279,7 +305,7 @@ mod tests {
 
     mod check_image {
         use super::helper::*;
-        use crate::ops::upload::op::{check_image, APP_SIZE};
+        use crate::ops::upload::op::{APP_SIZE, check_image};
 
         #[test]
         fn should_pass_when_image_is_valid() {
@@ -370,7 +396,7 @@ mod tests {
 
         #[test]
         fn should_send_hello_erase_writes_finish_in_that_order_when_upload_succeeds() {
-            let img = image(1200);                      // 508 + 508 + 184 bytes: 3 writes
+            let img = image(1200); // 508 + 508 + 184 bytes: 3 writes
             let mut p = protocol();
             script(&p, 3, false);
 
@@ -469,8 +495,8 @@ mod tests {
             let t = p.transport();
             queue(t, 1, 0, &[1, 0x00, 0x02]);
             queue(t, 2, 0, &[]);
-            queue(t, 3, 1, &[]);                        // bad crc
-            queue(t, 3, 0, &[]);                        // the second try is fine
+            queue(t, 3, 1, &[]); // bad crc
+            queue(t, 3, 0, &[]); // the second try is fine
             queue(t, 4, 0, &[]);
 
             upload(&mut p, &img, false).unwrap();
@@ -478,7 +504,7 @@ mod tests {
 
             let writes: Vec<_> = requests.iter().filter(|(cmd, _)| *cmd == 3).collect();
             assert_eq!(writes.len(), 2);
-            assert_eq!(writes[0], writes[1]);           // the very same frame
+            assert_eq!(writes[0], writes[1]); // the very same frame
         }
 
         #[test]
@@ -526,7 +552,13 @@ mod tests {
             let result = upload(&mut p, &img, false);
             let cmds = cmds_sent(&p);
 
-            assert!(matches!(result, Err(OpError::Protocol { error: ProtocolError::Timeout, .. })));
+            assert!(matches!(
+                result,
+                Err(OpError::Protocol {
+                    error: ProtocolError::Timeout,
+                    ..
+                })
+            ));
             let writes = cmds.iter().filter(|cmd| **cmd == 3).count();
             assert_eq!(writes, 1);
         }
@@ -568,7 +600,7 @@ mod tests {
             let img = image(80);
             let mut p = protocol();
             let t = p.transport();
-            queue(t, 1, 0, &[1, 0x23, 0x00]);           // max payload 35: 4 + 28 data
+            queue(t, 1, 0, &[1, 0x23, 0x00]); // max payload 35: 4 + 28 data
             queue(t, 2, 0, &[]);
             for _ in 0..3 {
                 queue(t, 3, 0, &[]);
@@ -578,7 +610,8 @@ mod tests {
             upload(&mut p, &img, false).unwrap();
             let requests = requests_sent(&p);
 
-            let sizes: Vec<usize> = requests.iter()
+            let sizes: Vec<usize> = requests
+                .iter()
                 .filter(|(cmd, _)| *cmd == 3)
                 .map(|(_, payload)| payload.len() - 4)
                 .collect();
@@ -589,7 +622,7 @@ mod tests {
         fn should_fail_when_max_payload_is_too_small_for_one_word() {
             let img = image(300);
             let mut p = protocol();
-            queue(p.transport(), 1, 0, &[1, 0x07, 0x00]);       // max payload 7
+            queue(p.transport(), 1, 0, &[1, 0x07, 0x00]); // max payload 7
 
             let result = upload(&mut p, &img, false);
 
@@ -601,7 +634,7 @@ mod tests {
             let img = image(1000);
             let mut p = protocol();
             let t = p.transport();
-            queue(t, 1, 0, &[1, 0xFF, 0xFF]);                   // claims 65535
+            queue(t, 1, 0, &[1, 0xFF, 0xFF]); // claims 65535
             queue(t, 2, 0, &[]);
             queue(t, 3, 0, &[]);
             queue(t, 3, 0, &[]);
@@ -610,7 +643,11 @@ mod tests {
             upload(&mut p, &img, false).unwrap();
             let requests = requests_sent(&p);
 
-            assert!(requests.iter().all(|(_, payload)| payload.len() <= MAX_PAYLOAD_SIZE));
+            assert!(
+                requests
+                    .iter()
+                    .all(|(_, payload)| payload.len() <= MAX_PAYLOAD_SIZE)
+            );
         }
     }
 }

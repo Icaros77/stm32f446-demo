@@ -2,8 +2,8 @@
 // Created by ateco on 23/11/2026.
 //
 
-#ifndef C_TUT_GPIO_H
-#define C_TUT_GPIO_H
+#ifndef BLINK_GPIO_H
+#define BLINK_GPIO_H
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -16,25 +16,6 @@ typedef enum {
     GPIO_SPEED_HIGH = 0b10,
     GPIO_SPEED_VERY_HIGH = 0b11
 } GPIO_SPEED;
-
-typedef enum {
-    GPIO_PIN_0 = 0,
-    GPIO_PIN_1,
-    GPIO_PIN_2,
-    GPIO_PIN_3,
-    GPIO_PIN_4,
-    GPIO_PIN_5,
-    GPIO_PIN_6,
-    GPIO_PIN_7,
-    GPIO_PIN_8,
-    GPIO_PIN_9,
-    GPIO_PIN_10,
-    GPIO_PIN_11,
-    GPIO_PIN_12,
-    GPIO_PIN_13,
-    GPIO_PIN_14,
-    GPIO_PIN_15,
-} GPIO_PIN;
 
 typedef enum {
     GPIO_PULL_NONE = 0b00,
@@ -60,4 +41,4 @@ bool gpio_is_set_high(const GPIO_TypeDef *port, uint32_t pin);
 [[nodiscard]]
 bool gpio_is_set_low(const GPIO_TypeDef *port, uint32_t pin);
 
-#endif //C_TUT_GPIO_H
+#endif //BLINK_GPIO_H

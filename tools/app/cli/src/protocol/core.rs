@@ -1,11 +1,11 @@
-use std::time::Duration;
 use crate::peripherals::{BaudRate, Uart};
-use contracts::contract::Refusal;
-use crate::protocol::contract::WireCommand;
 use crate::protocol::ProtocolError;
-use crate::protocol::framer::{Framer, UartFramer};
 use crate::protocol::Reply;
+use crate::protocol::contract::WireCommand;
+use crate::protocol::framer::{Framer, UartFramer};
 use crate::transport::{Transport, TransportUart};
+use contracts::contract::Refusal;
+use std::time::Duration;
 
 pub(crate) struct Protocol<T: Transport, F: Framer> {
     transport: T,
@@ -35,7 +35,6 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
     /// The bytes of a request as they go on the wire, for the caller that wants to damage
     /// or cut them before sending them raw
     pub fn encode_request(&self, cmd: u8, payload: &[u8]) -> Result<Vec<u8>, ProtocolError> {
-
         // the framer takes the command byte followed by its payload
         let mut request = Vec::with_capacity(1 + payload.len());
         request.push(cmd);
@@ -53,7 +52,6 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
 
     /// Read one reply: the framer takes the frame off the transport, then checks it
     pub fn read_reply(&mut self) -> Result<Reply, ProtocolError> {
-
         let raw = self.framer.read_frame(&self.transport)?;
 
         self.framer.decode(&raw)
@@ -62,7 +60,6 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
     /// Send one request and read its reply. A status other than OK is NOT an error here,
     /// the caller gets the reply (the self-test needs to look at refusals).
     pub fn transact(&mut self, cmd: u8, payload: &[u8]) -> Result<Reply, ProtocolError> {
-
         let frame = self.encode_request(cmd, payload)?;
 
         // A late reply to an earlier request must not be taken for this one's
@@ -74,7 +71,8 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
 
         if reply.cmd != cmd {
             return Err(ProtocolError::BadReply(format!(
-                "the reply answers command 0x{:02X}, we sent 0x{:02X}", reply.cmd, cmd
+                "the reply answers command 0x{:02X}, we sent 0x{:02X}",
+                reply.cmd, cmd
             )));
         }
 
@@ -84,7 +82,6 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
     /// Send a request that the bootloader must accept: returns the data of the reply,
     /// or the error for the status it reported.
     pub fn request(&mut self, cmd: WireCommand, payload: &[u8]) -> Result<Vec<u8>, ProtocolError> {
-
         let reply = self.transact(cmd as u8, payload)?;
 
         // OK is the only status that is not a refusal
@@ -97,9 +94,7 @@ impl<T: Transport, F: Framer> Protocol<T, F> {
 }
 
 impl Protocol<TransportUart, UartFramer> {
-
     pub fn with_uart(port: &str, baud: BaudRate, timeout: Duration) -> Result<Self, ProtocolError> {
-
         let uart = Uart::from_path(port, baud, timeout)
             .map_err(|e| ProtocolError::Transport(format!("cannot open {port}: {e}")))?;
 
@@ -168,7 +163,10 @@ mod tests {
 
             let result = p.request(WireCommand::Hello, &[]);
 
-            assert!(matches!(result, Err(ProtocolError::Refused(Refusal::BadCrc))));
+            assert!(matches!(
+                result,
+                Err(ProtocolError::Refused(Refusal::BadCrc))
+            ));
         }
 
         #[test]
@@ -178,7 +176,10 @@ mod tests {
 
             let result = p.request(WireCommand::Boot, &[]);
 
-            assert!(matches!(result, Err(ProtocolError::Refused(Refusal::NotReady))));
+            assert!(matches!(
+                result,
+                Err(ProtocolError::Refused(Refusal::NotReady))
+            ));
         }
 
         #[test]
@@ -197,7 +198,10 @@ mod tests {
 
                 let result = p.request(WireCommand::Hello, &[]);
 
-                assert!(matches!(result, Err(ProtocolError::Refused(r)) if r == expected), "status {code}");
+                assert!(
+                    matches!(result, Err(ProtocolError::Refused(r)) if r == expected),
+                    "status {code}"
+                );
             }
         }
 

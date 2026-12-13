@@ -15,7 +15,7 @@ uint32_t systick_get_ticks(void) {
 [[nodiscard]]
 SYSTICK_STATUS systick_init(SysTick_Type *sys, uint32_t clock) {
 
-    if (sys == NULL) {
+    if (sys == nullptr) {
         return SYSTICK_ERR_ARG;
     }
 

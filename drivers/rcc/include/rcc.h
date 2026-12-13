@@ -2,8 +2,8 @@
 // Created by ateco on 23/11/2026.
 //
 
-#ifndef C_TUT_RCC_H
-#define C_TUT_RCC_H
+#ifndef BLINK_RCC_H
+#define BLINK_RCC_H
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -107,4 +107,4 @@ void rcc_enable_gpioc(RCC_TypeDef *rcc);
     .apb2_div = 2u \
 })
 
-#endif //C_TUT_RCC_H
+#endif //BLINK_RCC_H

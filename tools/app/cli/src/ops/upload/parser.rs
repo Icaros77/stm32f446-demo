@@ -7,7 +7,6 @@ use crate::ops::parser::OpParserContract;
 pub struct UploadOpParser;
 
 impl OpParserContract for UploadOpParser {
-
     type Output = Command;
 
     fn command(&self) -> &str {
@@ -15,7 +14,6 @@ impl OpParserContract for UploadOpParser {
     }
 
     fn parse(&self, args: &[Arg]) -> Option<Self::Output> {
-
         let bindings: FnMatches<5> = [
             crate::ops::helper::parse::port,
             crate::ops::helper::parse::baud_rate,

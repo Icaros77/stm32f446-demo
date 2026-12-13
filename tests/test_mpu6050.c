@@ -199,10 +199,10 @@ static void test_init_null_arguments_return_arg_without_i2c_traffic(void) {
     Mpu6050_Config cfg = MPU6050_CONFIG(0x68, MPU6050_RANGE_2G);
     I2c_t unbound = {0};
 
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(NULL, &bus, &cfg));
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(&dev, NULL, &cfg));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(nullptr, &bus, &cfg));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(&dev, nullptr, &cfg));
     TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(&dev, &unbound, &cfg));
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(&dev, &bus, NULL));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_init(&dev, &bus, nullptr));
     TEST_ASSERT_EQUAL_INT(0, n_calls);
 }
 
@@ -310,8 +310,8 @@ static void test_raw_null_and_uninitialised_device_return_arg(void) {
     Mpu6050_AccelRaw raw;
     Mpu6050_t blank = {0};
 
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_raw(NULL, &raw));
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_raw(&dev, NULL));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_raw(nullptr, &raw));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_raw(&dev, nullptr));
     TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_raw(&blank, &raw));
     TEST_ASSERT_EQUAL_INT(0, n_calls);
 }
@@ -422,8 +422,8 @@ static void test_mg_null_and_uninitialised_device_return_arg(void) {
     Mpu6050_AccelMg mg;
     Mpu6050_t blank = {0};
 
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_mg(NULL, &mg));
-    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_mg(&dev, NULL));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_mg(nullptr, &mg));
+    TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_mg(&dev, nullptr));
     TEST_ASSERT_EQUAL(MPU6050_ERR_ARG, mpu6050_read_accel_mg(&blank, &mg));
     TEST_ASSERT_EQUAL_INT(0, n_calls);
 }

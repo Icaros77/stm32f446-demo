@@ -1,13 +1,11 @@
 mod core;
 mod framer;
 
-pub(crate) use core::Protocol;
-pub(crate) use contracts::error::ProtocolError;
-pub(crate) use framer::Framer;
-pub(crate) use contracts::message::Reply;
 pub(crate) use contract::{Refusal, ReplyStatus, WireCommand};
-
-
+pub(crate) use contracts::error::ProtocolError;
+pub(crate) use contracts::message::Reply;
+pub(crate) use core::Protocol;
+pub(crate) use framer::Framer;
 
 /// The wire format of the bootloader, see bootloader/protocol.c
 ///
@@ -21,8 +19,8 @@ pub mod contract {
     // The numbers of the wire format and the statuses are in the `contracts` crate, next to the
     // traits that are written in terms of them
     pub use contracts::contract::{
-        Refusal, ReplyStatus, COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE,
-        REPLY_BYTE, START_BYTE, START_BYTE_OFFSET, TOTAL_SIZE,
+        COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE,
+        REPLY_BYTE, Refusal, ReplyStatus, START_BYTE, START_BYTE_OFFSET, TOTAL_SIZE,
     };
 
     /// The commands the bootloader understands. These are the numbers on the wire; the

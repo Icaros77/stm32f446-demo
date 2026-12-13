@@ -1,4 +1,3 @@
-
 use crate::args::parser::Parser;
 use crate::ops::OpExecute;
 
@@ -7,7 +6,6 @@ pub enum CliError {
     Arg(String),
     Parse(String),
 }
-
 
 impl std::fmt::Display for CliError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -23,9 +21,7 @@ impl std::fmt::Display for CliError {
 
 pub struct Cli;
 
-
 impl Cli {
-
     /// Parse the raw command line input by the user
     /// Returns a CliExecute that will execute only what has been requested
     /// It fails if
@@ -37,5 +33,3 @@ impl Cli {
         Ok(Parser::command(raw_args)?)
     }
 }
-
-

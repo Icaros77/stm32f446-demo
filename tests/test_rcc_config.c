@@ -105,18 +105,18 @@ void test_verify_each_valid_p_value(void) {
 }
 
 /* ---------------------------------------------------------------- */
-/* NULL pointers and HSE                                             */
+/* nullptr pointers and HSE                                             */
 /* ---------------------------------------------------------------- */
 
 void test_verify_null_config_is_rejected(void) {
     RCC_Clocks c = {1, 2, 3, 4};
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_NULL, rcc_config_verify(NULL, &c));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_NULL, rcc_config_verify(nullptr, &c));
     TEST_ASSERT_EQUAL_UINT32(1, c.sysclk_hz);
 }
 
 void test_verify_null_output_is_rejected(void) {
     RCC_Config cfg = RCC_CONFIG_180MHZ;
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_NULL, rcc_config_verify(&cfg, NULL));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_NULL, rcc_config_verify(&cfg, nullptr));
 }
 
 void test_verify_hse_zero_is_rejected(void) {

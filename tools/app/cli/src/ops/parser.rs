@@ -10,7 +10,6 @@ use crate::ops::selftest::SelftestOpParser;
 use crate::ops::upload::UploadOpParser;
 
 pub(crate) trait OpParserContract {
-
     type Output;
 
     fn command(&self) -> &str;
@@ -20,7 +19,6 @@ pub(crate) trait OpParserContract {
     fn matches_cmd(&self, arg: &Arg) -> bool {
         <Arg as std::borrow::Borrow<str>>::borrow(arg) == self.command()
     }
-
 }
 
 #[derive(Debug)]
@@ -58,7 +56,7 @@ impl CommandArg {
     pub fn is_name(&self, name: &str) -> bool {
         self.name.0 == name
     }
-    
+
     pub fn value(&self) -> &str {
         &self.value.0
     }
@@ -67,20 +65,14 @@ impl CommandArg {
 pub enum OpFactoryResult {
     Exe(OpExecute),
     NoCommand,
-    InvalidArgs {
-        cmd: String,
-        args: Vec<String>,
-    },
-
+    InvalidArgs { cmd: String, args: Vec<String> },
 }
 
 pub struct OpFactory {
-    parsers: Vec<Box<dyn OpParserContract<Output=Command>>>,
+    parsers: Vec<Box<dyn OpParserContract<Output = Command>>>,
 }
 
-
 impl OpFactory {
-
     #[inline(always)]
     fn new() -> OpFactory {
         Self {
@@ -92,15 +84,15 @@ impl OpFactory {
                 Box::new(UploadOpParser),
                 Box::new(FinishOpParser),
                 Box::new(BootOpParser),
-            ]
+            ],
         }
     }
 
     pub fn get_cmd(cmd: &Arg, args: &[Arg]) -> OpFactoryResult {
-
         let instance = Self::new();
 
-        let op_parser = instance.parsers
+        let op_parser = instance
+            .parsers
             .iter()
             .find(|parser| parser.matches_cmd(cmd));
 
@@ -110,9 +102,8 @@ impl OpFactory {
                 None => OpFactoryResult::InvalidArgs {
                     cmd: op_parser.command().to_string(),
                     args: args.iter().map(Arg::to_string).collect(),
-                }
-            }
-
+                },
+            };
         }
 
         OpFactoryResult::NoCommand

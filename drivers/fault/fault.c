@@ -22,17 +22,17 @@ typedef struct {
 } cause_row_t;
 
 static const cause_row_t cfsr_causes[] = {
-    {SCB_CFSR_IACCVIOL_Msk,   0,                       "instruction access violation", NULL},
+    {SCB_CFSR_IACCVIOL_Msk,   0,                       "instruction access violation", nullptr},
     {SCB_CFSR_DACCVIOL_Msk,   SCB_CFSR_MMARVALID_Msk,  "data access violation",        "data access violation, valid addr"},
-    {SCB_CFSR_IBUSERR_Msk,    0,                       "instruction bus error",        NULL},
+    {SCB_CFSR_IBUSERR_Msk,    0,                       "instruction bus error",        nullptr},
     {SCB_CFSR_PRECISERR_Msk,  SCB_CFSR_BFARVALID_Msk,  "precise data bus error",       "precise data bus error, valid addr"},
-    {SCB_CFSR_IMPRECISERR_Msk, 0,                      "imprecise data bus error",     NULL},
-    {SCB_CFSR_UNDEFINSTR_Msk, 0,                       "undefined instruction",        NULL},
-    {SCB_CFSR_INVSTATE_Msk,   0,                       "invalid state",                NULL},
-    {SCB_CFSR_INVPC_Msk,      0,                       "invalid PC load",              NULL},
-    {SCB_CFSR_NOCP_Msk,       0,                       "no coprocessor",               NULL},
-    {SCB_CFSR_UNALIGNED_Msk,  0,                       "unaligned access",             NULL},
-    {SCB_CFSR_DIVBYZERO_Msk,  0,                       "divide by zero",               NULL},
+    {SCB_CFSR_IMPRECISERR_Msk, 0,                      "imprecise data bus error",     nullptr},
+    {SCB_CFSR_UNDEFINSTR_Msk, 0,                       "undefined instruction",        nullptr},
+    {SCB_CFSR_INVSTATE_Msk,   0,                       "invalid state",                nullptr},
+    {SCB_CFSR_INVPC_Msk,      0,                       "invalid PC load",              nullptr},
+    {SCB_CFSR_NOCP_Msk,       0,                       "no coprocessor",               nullptr},
+    {SCB_CFSR_UNALIGNED_Msk,  0,                       "unaligned access",             nullptr},
+    {SCB_CFSR_DIVBYZERO_Msk,  0,                       "divide by zero",               nullptr},
 };
 
 const char *fault_cause(uint32_t cfsr, uint32_t hfsr) {

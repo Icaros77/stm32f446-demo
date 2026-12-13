@@ -2,8 +2,8 @@
 // Created by ateco on 24/11/2026.
 //
 
-#ifndef C_TUT_COMMON_H
-#define C_TUT_COMMON_H
+#ifndef BLINK_COMMON_H
+#define BLINK_COMMON_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,4 +34,4 @@ uint32_t common_crc32_update(uint32_t crc, const uint8_t *data, size_t len);
 [[nodiscard]]
 uint32_t common_read_le_u32(const uint8_t *byte, size_t offset);
 
-#endif //C_TUT_COMMON_H
+#endif //BLINK_COMMON_H

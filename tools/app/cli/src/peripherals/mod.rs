@@ -1,10 +1,9 @@
-
 use std::time::Duration;
 
 mod uart;
 
 use crate::transport::TransportError;
-pub(crate) use uart::{Uart, BaudRate};
+pub(crate) use uart::{BaudRate, Uart};
 
 pub enum PeripheralError {
     Read {
@@ -25,23 +24,28 @@ pub enum PeripheralError {
     },
     Unexpected {
         description: String,
-    }
+    },
 }
-
 
 impl From<PeripheralError> for TransportError {
     fn from(e: PeripheralError) -> TransportError {
         match e {
-            PeripheralError::Read { bytes_read, description } => {
-                TransportError::Peripheral(format!("Failed read op on peripheral: {description}. Bytes read: {bytes_read}"))
-            },
-            PeripheralError::Write { bytes_written, description } => {
-                TransportError::Peripheral(format!("Failed write op on peripheral: {description}. Bytes written: {bytes_written}"))
-            },
+            PeripheralError::Read {
+                bytes_read,
+                description,
+            } => TransportError::Peripheral(format!(
+                "Failed read op on peripheral: {description}. Bytes read: {bytes_read}"
+            )),
+            PeripheralError::Write {
+                bytes_written,
+                description,
+            } => TransportError::Peripheral(format!(
+                "Failed write op on peripheral: {description}. Bytes written: {bytes_written}"
+            )),
             PeripheralError::Timeout { .. } => TransportError::Timeout,
             PeripheralError::Io { kind, description } => {
                 TransportError::Peripheral(format!("IO error: {kind}, {description}"))
-            },
+            }
             PeripheralError::Unexpected { description } => {
                 TransportError::Peripheral(format!("Unexpected error: {description}"))
             }
@@ -50,11 +54,10 @@ impl From<PeripheralError> for TransportError {
 }
 
 pub trait Peripheral: std::fmt::Debug {
-
     fn read(&self, buf: &mut [u8]) -> Result<usize, PeripheralError>;
 
     fn read_exact(&self, buf: &mut [u8]) -> Result<(), PeripheralError>;
-    
+
     fn write(&self, buf: &[u8]) -> Result<usize, PeripheralError>;
 
     /// Wait until everything handed to `write` has left the port
@@ -66,4 +69,3 @@ pub trait Peripheral: std::fmt::Debug {
     /// Drop what has been received and not read yet
     fn clear_input(&self) -> Result<(), PeripheralError>;
 }
-

@@ -1,0 +1,168 @@
+# To do
+
+What the firmware still needs, and the electronics concepts to learn on the way. Each item is
+meant to be built on the Nucleo-F446RE, host-tested where the logic allows it, and written up
+in a short doc when it is done.
+
+An item marked **[suggested]** was added as an idea and is not decided. The rest comes from the
+plan. `[ ]` is open, `[x]` is done and kept for context.
+
+The order already chosen: finish the refactor, CI (written, see Upkeep), then DMA, ADC, an RTOS
+and an LLM project.
+The logging layer is postponed on purpose.
+
+## Done
+
+- [x] Clock tree to 180 MHz, SysTick, GPIO, USART2 with interrupts, ring buffers
+- [x] I2C master (400 kHz), MPU6050 driver, PWM driver, servo layer
+- [x] HardFault capture
+- [x] Flash driver with regions, image header and CRC, the bootloader and its UART protocol
+- [x] The Rust upload tool
+- [x] Layers: `drivers`, `board`, `serial`, `app`, one `main.c` per binary
+
+## 1. Firmware infrastructure
+
+- [ ] **DMA** driver. First user: UART TX and RX (the rings in `serial` move to DMA with a
+      half and a full transfer interrupt). Later user: the SPI display.
+- [ ] **Logging layer.** Fill the `source` field of the result structs, replace the blink codes
+      where a sink exists, sinks as a vtable with one target per sink driver. Needs one central
+      `log_source.h`.
+- [ ] **Result structs for the other drivers** (`i2c`, `rcc`, `pwm`, `servo`, `mpu6050`,
+      `systick`, `gpio`, `image`), in the shape of flash, uart and serial.
+- [ ] **Software timers** on top of SysTick, so the application schedules work by period and
+      deadline and does not poll tick differences by hand.
+- [ ] **Watchdog** (IWDG), and the reset reason (power-on, watchdog, software, brown-out) kept
+      across a reset. [suggested]
+- [ ] **NVIC priorities:** a plan for the priority levels and grouping that the RTOS will also
+      need (which interrupts may call kernel functions). [suggested]
+- [ ] **Low-power modes:** sleep, stop, wake by interrupt, and measuring the current.
+      [suggested]
+- [ ] **Persistent settings** in a flash sector (servo limits, calibration), with a version and
+      a CRC, and wear in mind. [suggested]
+- [ ] `memory_map.h`: one place for the flash and RAM addresses that now appear in the linker
+      scripts, `image.h` and the bootloader.
+- [ ] The `TIMPRE` bit (`RCC_DCKCFGR`): `pwm_timer_clock_hz` assumes it is 0.
+- [ ] RCC refactor and remap.
+- [ ] Memory protection unit (MPU): guard the stack, and turn a stack overflow into a fault with
+      a message. [suggested]
+
+## 2. Peripherals
+
+- [ ] **SPI** driver, then the **display** on it, and the display as the way to choose the
+      bootloader option (the USER button is a stopgap).
+- [ ] **ADC:** single and scan conversion, DMA, the internal temperature and reference channels,
+      and a note on its accuracy. First use: a potentiometer or a battery voltage divider.
+- [ ] **Timer features beyond PWM:** input capture (measure a pulse or a frequency), quadrature
+      encoder mode, one-pulse mode. [suggested]
+- [ ] **DC motor** on its own timer (TIM3 or TIM4), with an H-bridge driver and direction.
+- [ ] **CAN** (the F446 has two controllers), two nodes talking to each other. [suggested]
+- [ ] **USB** device (CDC) as a second serial port, or to replace the ST-Link virtual port.
+      [suggested]
+- [ ] RTC with a backup domain, for a clock and for keeping a flag across a reset. [suggested]
+
+## 3. Sensing and control
+
+- [ ] **Digital filters:** moving average, IIR, FIR, in fixed point and with the FPU, tested
+      against a reference in Python on the host. [suggested]
+- [ ] **Sensor fusion** with the MPU6050 gyroscope and accelerometer: a complementary filter
+      first, a Kalman filter after it. The servo then follows a stable angle and not a noisy
+      one. [suggested]
+- [ ] **PID control loop** with fixed timing: the servo position, then the DC motor speed with an
+      encoder. Tuning, anti-windup, and the step response written up. [suggested]
+- [ ] Servo calibration: the real MG996R limits and degree span, and the dead-band helper.
+
+## 4. Real-time operating system
+
+- [ ] A small **scheduler of my own** (PendSV context switch, two or three tasks) to see what an
+      RTOS does underneath. [suggested]
+- [ ] **FreeRTOS** (or another) ported to the Cortex-M4 with FPU: tasks for the sensor, the
+      control loop and the serial port, queues between them, a mutex, a stack-size check.
+- [ ] The classic problems, shown and fixed once each: priority inversion, a race on shared
+      data, a deadlock. [suggested]
+- [ ] The tests of the application move to run on the host with the RTOS replaced by a fake.
+
+## 5. Wireless
+
+The F446 has no radio, so this needs a module. [suggested as a whole]
+
+- [ ] **A 2.4 GHz link** with an nRF24L01+ on SPI: a point-to-point link between two boards.
+- [ ] **LoRa** (SX127x on SPI): range, spreading factor and data rate, and a link budget.
+- [ ] **Bluetooth Low Energy** through a module on UART or a second chip, with a small GATT
+      service for the sensor data.
+- [ ] A framing and acknowledgement layer on the link, reusing the ideas of the upload protocol
+      (frame, CRC, retry).
+- [ ] **Over-the-air update:** the bootloader receives an image through the radio link.
+
+## 6. Electronics concepts to learn on the way
+
+Each concept is paired with something to build or measure, so it is not only reading.
+
+- [ ] **Sampling:** Nyquist, aliasing, and quantisation. Sample a known signal with the ADC and
+      show aliasing on purpose.
+- [ ] **Analog input:** source impedance and the sampling time, the reference voltage, and a
+      simple anti-aliasing RC filter.
+- [ ] **Signals on a bus:** pull-up values and rise time on I2C (measure it with the scope or the
+      logic analyzer), SPI modes (clock polarity and phase), and why 400 kHz works with the
+      current pull-ups.
+- [ ] **Motor drive:** a half-bridge, dead time, back-EMF and the flyback diode, current sensing
+      with a shunt.
+- [ ] **Power:** decoupling, a regulator against a switching supply, brown-out, and measured
+      current in each low-power mode.
+- [ ] **Clocks and timing:** jitter, crystal against RC oscillator accuracy, and what the PLL
+      does to the clock.
+- [ ] **Reading a schematic and a datasheet** for each part used (the pins, the absolute
+      maximum ratings, the timing diagrams), noted in the doc of that driver.
+- [ ] **EMC and layout basics:** ground and return paths, why long wires on SPI clocks fail.
+      [suggested]
+
+## 7. FPGA
+
+Learned alongside the firmware, with the board as the processor next to it.
+
+- [ ] A first design (counters, a PWM generator, a UART) in Verilog or VHDL, simulated and
+      then run on a small FPGA board. [suggested: Verilog and an open toolchain]
+- [ ] **The FPGA as an SPI peripheral** of the Nucleo: registers read and written from the
+      firmware, like any other device driver.
+- [ ] Something that is hard for the MCU and easy for the FPGA: a fast logic analyzer, a
+      multi-channel PWM, or a quadrature decoder at a high rate.
+- [ ] The same function once in C on the MCU and once in the FPGA, with the timing compared.
+
+## 8. LLM project
+
+- [ ] To be defined: what the board does in it (for example sensor data to a model, or a
+      command from a model to the actuators), and where the model runs (a PC or a Raspberry
+      Pi, with the board as the device).
+
+## 9. Bootloader, firmware side
+
+- [ ] **Entry through a RAM flag:** the application writes a magic value and resets, so an
+      update needs no button.
+- [ ] **The device-side framer:** a mirror of the Rust `UartFramer`, an incremental
+      non-blocking frame reader, so `protocol` only dispatches.
+- [ ] The image result structs, so the handlers return the real CRC, stack pointer and reset
+      vector (and the `5u // tmp` placeholders go).
+- [ ] `app_version` use, and rollback to the previous image. [suggested]
+- [ ] An authenticated image (a signature check before the jump) as a step towards secure boot.
+      [suggested]
+- [ ] Practice rewrite of the transport as sans-IO and as the ring-buffer variant.
+
+## Upkeep (not firmware)
+
+- [x] CI (`.github/workflows/ci.yml`): both firmware targets in Debug and `-Os` with `-Werror`
+      and a size report, the host tests, `cargo fmt`, `clippy` and `cargo test`, and the
+      function-size rule.
+- [x] `tools/check_function_length.py` (see `coding-rule.md`).
+- [x] `cargo fmt` over the Rust workspace, and one line ending (LF) for the whole project.
+- [ ] Commit `docs/` and link it from the README.
+- [ ] Build settings: `-ffunction-sections -fdata-sections` with `--gc-sections`, and a default
+      build type in `CMakeLists.txt` (CI sets `Debug` and `MinSizeRel` itself).
+- [ ] Lines over 100 characters; the host `-Wconversion` warnings in `i2c.c` and `pwm.c`.
+- [ ] Static analysis in CI (`clang-tidy` or `cppcheck`), and a coverage report for the host
+      tests. [suggested]
+- [ ] A CI badge in the README, once the first run has passed.
+- [ ] The leftovers in the code: the `5u // tmp` placeholders, the `switch` without a `break`
+      in the bootloader poll loop, the empty `logger.c`, and the type names that miss `_t`.
+- [ ] Test leftovers: `tests/gtest`, the single cmocka test, and the redundant
+      `tests/.gitignore`.
+- [ ] A protocol document and `testing.md`; move `DEBUG.md` into `docs/`; go deeper into the
+      function-size rule.

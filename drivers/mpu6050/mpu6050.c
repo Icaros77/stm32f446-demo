@@ -14,10 +14,10 @@ MPU6050_STATUS mpu6050_init(
 ) {
 
     if (
-        device == NULL
-        || bus == NULL
-        || bus->inner == NULL
-        || config == NULL
+        device == nullptr
+        || bus == nullptr
+        || bus->inner == nullptr
+        || config == nullptr
     ) {
         return MPU6050_ERR_ARG;
     }
@@ -69,7 +69,7 @@ MPU6050_STATUS mpu6050_init(
 [[nodiscard]]
 MPU6050_STATUS mpu6050_read_accel_raw(Mpu6050_t *device, Mpu6050_AccelRaw *out) {
 
-    if (device == NULL || device->bus == NULL || out == NULL) {
+    if (device == nullptr || device->bus == nullptr || out == nullptr) {
         return MPU6050_ERR_ARG;
     }
 
@@ -101,7 +101,7 @@ MPU6050_STATUS mpu6050_read_accel_raw(Mpu6050_t *device, Mpu6050_AccelRaw *out) 
 [[nodiscard]]
 MPU6050_STATUS mpu6050_read_accel_mg(Mpu6050_t *device, Mpu6050_AccelMg *out) {
 
-    if (device == NULL || device->bus == NULL || out == NULL) {
+    if (device == nullptr || device->bus == nullptr || out == nullptr) {
         return MPU6050_ERR_ARG;
     }
 

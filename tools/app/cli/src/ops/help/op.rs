@@ -27,9 +27,7 @@ options (default):
 exit code: 0 ok, 1 the command failed, 2 the port cannot be used";
 
 impl HelpOp {
-
     pub fn run(_args: Vec<CommandArg>) -> Result<(), OpError> {
-
         println!("{USAGE}");
 
         Ok(())

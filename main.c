@@ -1,7 +1,6 @@
 //
 // Created by ateco on 08/11/2026.
 //
-
 #include <stdint.h>
 #include <stddef.h>
 
@@ -42,7 +41,7 @@ static Pwm_t pwm;
 static App_t app;
 
 [[maybe_unused]]
-static void fault_bus() {
+static void fault_bus(void) {
     (void)*(volatile uint32_t *)0x30000000u;
 }
 
@@ -55,17 +54,17 @@ static void fault_div0(void) {
 }
 
 [[maybe_unused]]
-static void fault_undef() {
+static void fault_undef(void) {
     __builtin_trap();
 }
 
 [[maybe_unused]]
-static void fault_state() {
+static void fault_state(void) {
     auto const f = (void (*)())0x08000000u;
     f();
 }
 
-int main() {
+int main(void) {
 
     SCB->SHCSR |= SCB_SHCSR_MEMFAULTENA_Msk
                 | SCB_SHCSR_BUSFAULTENA_Msk

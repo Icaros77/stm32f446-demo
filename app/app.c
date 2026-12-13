@@ -123,7 +123,7 @@ size_t app_format_accel_line(
     const size_t cap
 ) {
 
-    if (accel == NULL || buf == NULL) {
+    if (accel == nullptr || buf == nullptr) {
         return 0u;
     }
 

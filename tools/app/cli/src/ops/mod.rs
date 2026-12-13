@@ -1,16 +1,15 @@
-
 mod hello;
 
-mod erase;
 mod boot;
-mod finish;
-mod helper;
-mod upload;
-mod help;
-mod selftest;
-mod parser;
+mod erase;
 mod execute;
+mod finish;
+mod help;
+mod helper;
+mod parser;
+mod selftest;
+mod upload;
 
+pub(crate) use execute::CommandKind;
 pub(crate) use execute::OpExecute;
 pub(crate) use parser::{OpFactory, OpFactoryResult};
-pub(crate) use execute::CommandKind;

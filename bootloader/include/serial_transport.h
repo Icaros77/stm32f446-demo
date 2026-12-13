@@ -17,6 +17,7 @@ typedef enum: uint8_t {
 } SERIAL_TRANSPORT_STATUS;
 
 
+[[nodiscard]]
 SERIAL_TRANSPORT_STATUS serial_transport_init(Serial_t *serial, Transport_t *out);
 
 #endif //BLINK_SERIAL_TRANSPORT_H

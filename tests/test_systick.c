@@ -36,7 +36,7 @@ static void test_init_clears_current_value(void) {
 }
 
 static void test_init_null_registers_fail(void) {
-    TEST_ASSERT_EQUAL(SYSTICK_ERR_ARG, systick_init(NULL, 180000000u));
+    TEST_ASSERT_EQUAL(SYSTICK_ERR_ARG, systick_init(nullptr, 180000000u));
 }
 
 static void test_init_clock_below_1khz_fails_without_touching_registers(void) {

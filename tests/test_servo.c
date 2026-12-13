@@ -28,7 +28,7 @@ static const Servo_Config cfg_180 = {.min_us = 600, .max_us = 2400, .min_deg = 0
 
 void setUp(void) {
     n_pwm_calls = 0;
-    last_pwm = NULL;
+    last_pwm = nullptr;
     last_ticks = 0;
     pwm_result = PWM_OK;
     tim = (TIM_TypeDef){0};
@@ -80,9 +80,9 @@ static void test_init_does_not_move_the_servo(void) {
 }
 
 static void test_init_null_arguments(void) {
-    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(NULL, &cfg_180, &servo));
-    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(&pwm, NULL, &servo));
-    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(&pwm, &cfg_180, NULL));
+    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(nullptr, &cfg_180, &servo));
+    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(&pwm, nullptr, &servo));
+    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(&pwm, &cfg_180, nullptr));
 }
 
 static void test_init_unbound_pwm_handle_is_rejected(void) {
@@ -127,7 +127,7 @@ static void test_init_failure_leaves_the_output_untouched(void) {
 static void test_init_null_beats_bad_config(void) {
     Servo_Config bad = {0};
 
-    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(NULL, &bad, &servo));
+    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_init(nullptr, &bad, &servo));
 }
 
 // ---- servo_set_angle: the mapping ----------------------------------------------------------
@@ -235,7 +235,7 @@ static void test_a_large_but_realistic_span_is_exact(void) {
 static void test_set_angle_null_and_uninitialised_servo(void) {
     Servo_t blank = {0};
 
-    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_set_angle(NULL, 90));
+    TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_set_angle(nullptr, 90));
     TEST_ASSERT_EQUAL(SERVO_ERR_NULL, servo_set_angle(&blank, 90));
     TEST_ASSERT_EQUAL_INT(0, n_pwm_calls);
 }

@@ -10,13 +10,6 @@
 #include "flash.h"
 
 
-typedef struct {
-    const Flash_t *flash;
-    uint32_t app_offset;
-    const uint8_t *data;
-    size_t len;
-} BootLoader_Writer_App_Request_t;
-
 [[noreturn]]
 void bootloader_jump(Image_Entry entry);
 

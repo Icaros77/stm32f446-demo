@@ -27,7 +27,7 @@ bool common_wait_for(
 [[nodiscard]]
 size_t common_format_i32(int32_t value, char *buf, size_t cap) {
 
-    if (buf == NULL) {
+    if (buf == nullptr) {
         return 0u;
     }
 

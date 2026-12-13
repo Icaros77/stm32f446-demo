@@ -1,8 +1,7 @@
-
-use std::time::Duration;
 use crate::args::Arg;
 use crate::ops::execute::{CommandKind, OpError};
 use crate::ops::parser::CommandArg;
+use std::time::Duration;
 
 pub type FnMatch = fn(&Arg) -> Option<CommandArg>;
 pub type FnMatches<const N: usize> = [FnMatch; N];
@@ -12,7 +11,6 @@ pub struct Matcher<'a, const N: usize> {
 }
 
 impl<'a, const N: usize> Matcher<'a, N> {
-
     pub fn new(matches: &'a FnMatches<N>) -> Matcher<'a, N> {
         Self { f: matches }
     }
@@ -26,7 +24,6 @@ impl<'a, const N: usize> Matcher<'a, N> {
 
     #[allow(unused)]
     pub fn must_match(&self, args: &[Arg]) -> Option<[CommandArg; N]> {
-
         let mut results: [Option<CommandArg>; N] = [const { None }; N];
 
         for (slot, func) in results.iter_mut().zip(self.f.iter()) {
@@ -39,18 +36,15 @@ impl<'a, const N: usize> Matcher<'a, N> {
     }
 }
 
-
 pub mod parse {
-    use crate::args::{Arg};
+    use crate::args::Arg;
     use crate::ops::parser::CommandArg;
-
 
     pub const PORT: &str = "port";
     pub const BAUD_RATE: &str = "baud";
     pub const TIMEOUT: &str = "timeout";
     pub const FILE: &str = "file";
     pub const BOOT: &str = "boot";
-    
 
     pub fn default_port(value: &str) -> CommandArg {
         CommandArg::new(PORT, value)
@@ -65,7 +59,6 @@ pub mod parse {
     }
 
     pub fn baud_rate(arg: &Arg) -> Option<CommandArg> {
-
         use std::borrow::Borrow;
 
         let borrowed: &str = arg.borrow();
@@ -97,7 +90,7 @@ pub mod parse {
             return None;
         }
 
-        if !slice.chars().all(|c: char | c.is_ascii_digit()) {
+        if !slice.chars().all(|c: char| c.is_ascii_digit()) {
             return None;
         }
 
@@ -105,7 +98,6 @@ pub mod parse {
     }
 
     pub fn port(arg: &Arg) -> Option<CommandArg> {
-
         use std::borrow::Borrow;
 
         let borrowed: &str = arg.borrow();
@@ -136,15 +128,16 @@ pub mod parse {
 
         // we only check that it vaguely resembles a path to a file descriptor
         // the executable will fail if the port does not exist
-        if !slice.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '-' | '_' | ':')) {
+        if !slice
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '-' | '_' | ':'))
+        {
             return None;
         }
         Some(CommandArg::new(PORT, slice))
     }
 
-
     pub fn timeout(arg: &Arg) -> Option<CommandArg> {
-
         use std::borrow::Borrow;
 
         let borrowed: &str = arg.borrow();
@@ -176,7 +169,7 @@ pub mod parse {
             return None;
         }
 
-        if !slice.chars().all(|c: char | c.is_ascii_digit()) {
+        if !slice.chars().all(|c: char| c.is_ascii_digit()) {
             return None;
         }
 
@@ -185,7 +178,6 @@ pub mod parse {
 
     /// `file=PATH`, the image to upload
     pub fn file(arg: &Arg) -> Option<CommandArg> {
-
         use std::borrow::Borrow;
 
         let borrowed: &str = arg.borrow();
@@ -206,7 +198,6 @@ pub mod parse {
 
     /// The bare word `boot`: start the app after a good upload
     pub fn boot_flag(arg: &Arg) -> Option<CommandArg> {
-
         use std::borrow::Borrow;
 
         let borrowed: &str = arg.borrow();
@@ -221,21 +212,20 @@ pub mod parse {
 
 /// The serial port, `port=` of the command line
 pub(super) fn port(cmd: CommandKind, args: &[CommandArg]) -> Result<&str, OpError> {
-
-    let port = args.iter()
-        .find(|arg| arg.is_name(parse::PORT))
-        .ok_or(OpError::MissingArgument {
-            cmd,
-            arg: parse::PORT.to_string(),
-            description: "Missing port for UART".to_string(),
-        })?;
+    let port =
+        args.iter()
+            .find(|arg| arg.is_name(parse::PORT))
+            .ok_or(OpError::MissingArgument {
+                cmd,
+                arg: parse::PORT.to_string(),
+                description: "Missing port for UART".to_string(),
+            })?;
 
     Ok(port.value())
 }
 
 /// The baud rate, `baud=` of the command line
 pub(super) fn baud(cmd: CommandKind, args: &[CommandArg]) -> Result<usize, OpError> {
-
     args.iter()
         .find(|arg| arg.is_name(parse::BAUD_RATE))
         .ok_or(OpError::MissingArgument {
@@ -254,8 +244,8 @@ pub(super) fn baud(cmd: CommandKind, args: &[CommandArg]) -> Result<usize, OpErr
 
 /// The timeout of every read, `timeout=` of the command line in milliseconds
 pub(super) fn timeout(cmd: CommandKind, args: &[CommandArg]) -> Result<Duration, OpError> {
-
-    let ms = args.iter()
+    let ms = args
+        .iter()
         .find(|arg| arg.is_name(parse::TIMEOUT))
         .ok_or(OpError::MissingArgument {
             cmd,
@@ -289,7 +279,10 @@ mod tests {
 
         /// The resolved arguments of a command
         pub fn args(pairs: &[(&str, &str)]) -> Vec<CommandArg> {
-            pairs.iter().map(|(name, value)| CommandArg::new(*name, *value)).collect()
+            pairs
+                .iter()
+                .map(|(name, value)| CommandArg::new(*name, *value))
+                .collect()
         }
     }
 
@@ -301,12 +294,16 @@ mod tests {
 
         #[test]
         fn should_accept_when_path_is_a_by_id_path_with_dashes_underscores_dots_and_colons() {
-            let arg = plain("port=/dev/serial/by-id/usb-STMicroelectronics_STLink_VCP_0670-if02.0:1");
+            let arg =
+                plain("port=/dev/serial/by-id/usb-STMicroelectronics_STLink_VCP_0670-if02.0:1");
 
             let matched = parse::port(&arg).unwrap();
             let value = matched.value();
 
-            assert_eq!(value, "/dev/serial/by-id/usb-STMicroelectronics_STLink_VCP_0670-if02.0:1");
+            assert_eq!(
+                value,
+                "/dev/serial/by-id/usb-STMicroelectronics_STLink_VCP_0670-if02.0:1"
+            );
         }
 
         #[test]
@@ -536,7 +533,10 @@ mod tests {
 
                 let result = baud(CommandKind::Hello, &given);
 
-                assert!(matches!(result, Err(OpError::InvalidArgument { .. })), "{bad}");
+                assert!(
+                    matches!(result, Err(OpError::InvalidArgument { .. })),
+                    "{bad}"
+                );
             }
         }
     }
@@ -572,7 +572,10 @@ mod tests {
 
                 let result = timeout(CommandKind::Hello, &given);
 
-                assert!(matches!(result, Err(OpError::InvalidArgument { .. })), "{bad}");
+                assert!(
+                    matches!(result, Err(OpError::InvalidArgument { .. })),
+                    "{bad}"
+                );
             }
         }
     }

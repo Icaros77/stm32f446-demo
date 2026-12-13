@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::time::Duration;
 
-
 #[derive(Debug, Clone)]
 pub(crate) enum UartError {
     Init(String),
@@ -16,7 +15,7 @@ pub(crate) enum UartError {
 impl std::fmt::Display for UartError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "Uart Error: ")?;
-        
+
         match self {
             UartError::Init(msg) => write!(f, "{}", msg),
             UartError::BaudRate(msg) => write!(f, "{}", msg),
@@ -26,17 +25,14 @@ impl std::fmt::Display for UartError {
     }
 }
 
-
 impl From<std::io::Error> for UartError {
     fn from(err: std::io::Error) -> Self {
-
         match err.kind() {
             std::io::ErrorKind::TimedOut => Self::TimedOut(err.to_string()),
-            _ => UartError::Io(err.to_string())
+            _ => UartError::Io(err.to_string()),
         }
     }
 }
-
 
 #[derive(Debug)]
 pub(crate) struct BaudRate(usize);
@@ -60,7 +56,6 @@ impl Uart {
     }
 
     pub fn from_path(path: &str, baud: BaudRate, timeout: Duration) -> Result<Self, UartError> {
-
         let port = serialport::new(path, baud.0 as u32)
             .timeout(timeout)
             .open_native()
@@ -71,8 +66,8 @@ impl Uart {
 
     #[allow(unused)]
     pub fn baud_rate(&self) -> Result<BaudRate, UartError> {
-
-        let baud = self.port
+        let baud = self
+            .port
             .borrow()
             .baud_rate()
             .map_err(|e| UartError::BaudRate(e.to_string()))?;
@@ -81,17 +76,13 @@ impl Uart {
     }
 
     pub fn timeout(&self) -> Duration {
-
-       self.port
-            .borrow()
-            .timeout()
+        self.port.borrow().timeout()
     }
 
     #[allow(unused)]
     pub fn path(&self) -> Option<String> {
         self.port.borrow().name()
     }
-
 
     /// Write is not guaranteed to be sync, so treat it as async
     /// Check the returned read byte and try again if necessary
@@ -129,9 +120,7 @@ impl Uart {
 }
 
 impl Peripheral for Uart {
-
     fn read(&self, buffer: &mut [u8]) -> Result<usize, PeripheralError> {
-
         let bytes = self.read(buffer).map_err(|err| match err {
             UartError::TimedOut(s) => PeripheralError::Timeout {
                 timeout: self.timeout(),
@@ -139,15 +128,14 @@ impl Peripheral for Uart {
             },
             e => PeripheralError::Io {
                 kind: "Read".to_string(),
-                description: e.to_string()
-            }
+                description: e.to_string(),
+            },
         })?;
-        
+
         Ok(bytes)
     }
 
     fn read_exact(&self, buf: &mut [u8]) -> Result<(), PeripheralError> {
-        
         self.read_exact(buf).map_err(|err| match err {
             UartError::TimedOut(s) => PeripheralError::Timeout {
                 timeout: self.timeout(),
@@ -155,10 +143,10 @@ impl Peripheral for Uart {
             },
             e => PeripheralError::Io {
                 kind: "Read".to_string(),
-                description: e.to_string()
-            }
+                description: e.to_string(),
+            },
         })?;
-        
+
         Ok(())
     }
 
@@ -170,9 +158,8 @@ impl Peripheral for Uart {
             },
             e => PeripheralError::Io {
                 kind: "Write".to_string(),
-                description: e.to_string()
-            }
-            
+                description: e.to_string(),
+            },
         })
     }
 

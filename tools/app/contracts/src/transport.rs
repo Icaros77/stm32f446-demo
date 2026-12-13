@@ -1,5 +1,5 @@
-use std::time::Duration;
 use crate::error::TransportError;
+use std::time::Duration;
 
 pub trait Transport {
     /// Fill the whole buffer or fail (a timeout is an error)
@@ -26,7 +26,9 @@ pub trait Transport {
             let n = self.write(&buffer[sent..])?;
 
             if n == 0 {
-                return Err(TransportError::Peripheral("the port accepted 0 bytes".to_string()));
+                return Err(TransportError::Peripheral(
+                    "the port accepted 0 bytes".to_string(),
+                ));
             }
             sent += n;
         }

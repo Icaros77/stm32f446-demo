@@ -201,5 +201,5 @@ int main(void) {
         cmocka_unit_test(test_should_not_wait_for_overdrive_at_168mhz),
         cmocka_unit_test(test_should_use_one_wait_state_per_30mhz_of_hclk)
     };
-    return cmocka_run_group_tests(tests, NULL, NULL);
+    return cmocka_run_group_tests(tests, nullptr, nullptr);
 }
