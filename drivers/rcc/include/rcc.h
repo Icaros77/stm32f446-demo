@@ -100,6 +100,9 @@ void rcc_enable_gpiob(RCC_TypeDef *rcc);
 void rcc_enable_gpioc(RCC_TypeDef *rcc);
 
 void rcc_enable_dma1(RCC_TypeDef *rcc);
+void rcc_enable_dma2(RCC_TypeDef *rcc);
+
+void rcc_enable_adc1(RCC_TypeDef *rcc);
 
 #define RCC_CONFIG_180MHZ ((RCC_Config){ \
     .hse_hz = 8000000u, \

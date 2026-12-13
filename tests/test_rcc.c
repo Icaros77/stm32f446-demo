@@ -391,6 +391,77 @@ static void test_enable_dma1_writes_only_ahb1enr(void) {
     TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
 }
 
+/* ---------------------------------------------------------------- */
+/* rcc_enable_dma2                                                   */
+/*                                                                   */
+/* DMA2 is on AHB1: its clock-enable bit is bit 22 of AHB1ENR        */
+/* (0x00400000), worked out from the reference manual.               */
+/* ---------------------------------------------------------------- */
+
+static void test_enable_dma2_sets_bit_22_of_ahb1enr(void) {
+    rcc_enable_dma2(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00400000u, rcc.AHB1ENR);
+}
+
+static void test_enable_dma2_keeps_the_other_ahb1_clocks_enabled(void) {
+    rcc.AHB1ENR = 0x00200001u;      // DMA1 (bit 21) and GPIOA (bit 0)
+
+    rcc_enable_dma2(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00600001u, rcc.AHB1ENR);
+}
+
+static void test_enable_dma2_does_not_enable_dma1(void) {
+    rcc_enable_dma2(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, rcc.AHB1ENR & 0x00200000u);
+}
+
+static void test_enable_dma2_writes_only_ahb1enr(void) {
+    RCC_TypeDef untouched = {0};
+    rcc_enable_dma2(&rcc);
+    rcc.AHB1ENR = 0;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
+}
+
+/* ---------------------------------------------------------------- */
+/* rcc_enable_adc1                                                   */
+/*                                                                   */
+/* ADC1 is on APB2: its clock-enable bit is bit 8 of APB2ENR         */
+/* (0x00000100), worked out from the reference manual. ADC2 is bit 9 */
+/* and ADC3 bit 10.                                                  */
+/* ---------------------------------------------------------------- */
+
+static void test_enable_adc1_sets_bit_8_of_apb2enr(void) {
+    rcc_enable_adc1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000100u, rcc.APB2ENR);
+}
+
+static void test_enable_adc1_keeps_the_other_apb2_clocks_enabled(void) {
+    rcc.APB2ENR = 0x00000010u;      // USART1 (bit 4)
+
+    rcc_enable_adc1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000110u, rcc.APB2ENR);
+}
+
+static void test_enable_adc1_does_not_enable_adc2_or_adc3(void) {
+    rcc_enable_adc1(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, rcc.APB2ENR & 0x00000600u);
+}
+
+static void test_enable_adc1_writes_only_apb2enr(void) {
+    RCC_TypeDef untouched = {0};
+    rcc_enable_adc1(&rcc);
+    rcc.APB2ENR = 0;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
+}
+
 int main(void) {
 
     UNITY_BEGIN();
@@ -436,6 +507,14 @@ int main(void) {
     RUN_TEST(test_enable_dma1_keeps_the_other_ahb1_clocks_enabled);
     RUN_TEST(test_enable_dma1_does_not_enable_dma2);
     RUN_TEST(test_enable_dma1_writes_only_ahb1enr);
+    RUN_TEST(test_enable_dma2_sets_bit_22_of_ahb1enr);
+    RUN_TEST(test_enable_dma2_keeps_the_other_ahb1_clocks_enabled);
+    RUN_TEST(test_enable_dma2_does_not_enable_dma1);
+    RUN_TEST(test_enable_dma2_writes_only_ahb1enr);
+    RUN_TEST(test_enable_adc1_sets_bit_8_of_apb2enr);
+    RUN_TEST(test_enable_adc1_keeps_the_other_apb2_clocks_enabled);
+    RUN_TEST(test_enable_adc1_does_not_enable_adc2_or_adc3);
+    RUN_TEST(test_enable_adc1_writes_only_apb2enr);
 
     return UNITY_END();
 }

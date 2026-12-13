@@ -44,6 +44,13 @@ void gpio_set_alternate(GPIO_TypeDef *port, uint32_t pin, uint32_t af) {
     port->AFR[af_reg] |= af << shift;
 }
 
+void gpio_set_analog(GPIO_TypeDef *port, uint32_t pin) {
+
+    ASSERT(pin <= 15);
+
+    port->MODER |= (uint32_t)GPIO_MODER_MODER0_Msk << (pin * 2);
+}
+
 void gpio_set_speed(GPIO_TypeDef *port, uint32_t pin, GPIO_SPEED speed) {
     ASSERT(pin <= 15);
     ASSERT(speed <= 3);

@@ -62,11 +62,26 @@ The logging layer is postponed on purpose.
       bootloader option (the USER button is a stopgap).
 - [ ] **ADC:** single and scan conversion, DMA, the internal temperature and reference channels,
       and a note on its accuracy. First use: a potentiometer or a battery voltage divider.
-      Two things it forces on the DMA work: a data-size field in `Dma_Config` (the driver only
-      does 8-bit transfers, the ADC needs 16-bit), and extracting `dma_ring` from
-      `serial_dma` (the circular buffer a stream fills: lap counting, produced count, overrun
-      detection), so the UART's DMA mode and the ADC scan sit on the same tested code. Not
-      before the ADC exists: with one user the shape is a guess. [suggested]
+      Done and host-tested: `gpio_set_analog`, `rcc_enable_adc1`, `rcc_enable_dma2`, and the
+      `adc` driver (one ADC and the shared block: the clock divider with the 36 MHz limit, the
+      internal channel switches, a sampling time from a minimum duration, the sequence, a
+      single conversion; 60 tests) and `adc_units` (raw to millivolts, VDDA from VREFINT, the
+      battery voltage, the temperature by the factory points and by the datasheet figures;
+      26 tests). Left: `board_adc1` (reads the factory values from ROM), then the scan with
+      DMA.
+      Confirmed against RM0390: the temperature sensor and VBAT share ADC1_IN18 (one at a
+      time), and ADC1 is served by DMA2 stream 0 or 4, channel 0, so it needs `board_dma2` and
+      `rcc_enable_dma2`, not DMA1. From the datasheet: the ADC clock is 36 MHz at most, so at
+      90 MHz on APB2 the divider is 4 (22.5 MHz, 1.5 Msps at 12 bit); the temperature sensor
+      needs at least 10 us of sampling, which at 22.5 MHz only the 480-cycle setting gives,
+      and up to 10 us to start; slope 2.5 mV/degC, 0.76 V at 25 degC. Still to check: the
+      trigger select values, the VBAT divider (taken as 4 here), the units of the VREFINT and
+      VBAT sampling times (taken as microseconds), the overrun behaviour. Two things it forces on the
+      DMA work: a data-size field in `Dma_Config` (the driver only does 8-bit transfers, the
+      ADC needs 16-bit), and extracting `dma_ring` from `serial_dma` (the circular buffer a
+      stream fills: lap counting, produced count, overrun detection), so the UART's DMA mode
+      and the ADC scan sit on the same tested code. Not before the ADC exists: with one user
+      the shape is a guess. [suggested]
 - [ ] **Timer features beyond PWM:** input capture (measure a pulse or a frequency), quadrature
       encoder mode, one-pulse mode. [suggested]
 - [ ] **DC motor** on its own timer (TIM3 or TIM4), with an H-bridge driver and direction.
