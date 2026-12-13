@@ -1,0 +1,17 @@
+# build output
+cmake-build-*/
+build/
+build-*/
+tests/Testing/
+tools/app/target/
+
+# artifacts
+*.o
+*.elf
+*.map
+*.bin
+__pycache__/
+
+# editor and tool state
+.idea/
+.cache/

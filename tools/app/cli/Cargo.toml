@@ -1,0 +1,18 @@
+[package]
+name = "cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+
+[dependencies]
+clap = "4.6.10"
+contracts = { path = "../contracts" }
+crc32fast = "1.5.6"
+mockall = "0.15.0"
+serialport = { version = "4.10.1", default-features = false }
+
+[dev-dependencies]
+test_utils = { path = "../test_utils" }

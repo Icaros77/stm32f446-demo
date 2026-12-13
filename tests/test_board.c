@@ -1,0 +1,463 @@
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "unity.h"
+#include "stm32f4xx.h"
+#include "board_button.h"
+#include "board_clock.h"
+#include "board_fail.h"
+#include "board_i2c1.h"
+#include "board_led.h"
+#include "board_mco1.h"
+#include "board_pwm.h"
+#include "board_usart2.h"
+#include "gpio.h"
+#include "systick.h"
+
+// Board only passes the peripherals on: which pin, which alternate function, which clock to
+// switch on, in which order. So the drivers underneath are replaced by recorders (--wrap) and
+// these tests read the calls of what board asked them to do. The peripheral pointers (RCC, GPIOA,
+// ...) are only compared, never touched.
+//
+// What cannot be tested here: whether PA2 really is the ST-Link's TX line. The upload test
+// over the Pi 5 is what proves that.
+
+typedef enum {
+    EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2,
+    EV_MCO1, EV_CLOCK_INIT, EV_SYSTICK_INIT,
+    EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
+    EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT,
+    EV_NVIC_ENABLE,
+} EV;
+
+typedef struct {
+    EV kind;
+    uintptr_t where;        // the port, the peripheral, or the first argument
+    uint32_t a;
+    uint32_t b;
+} Event;
+
+static Event calls[64];
+static size_t count;
+
+static void record(const EV kind, const void *where, const uint32_t a, const uint32_t b) {
+    TEST_ASSERT_TRUE(count < sizeof calls / sizeof calls[0]);
+    calls[count++] = (Event){kind, (uintptr_t)where, a, b};
+}
+
+static void expect(const size_t i, const EV kind, const void *where, const uint32_t a, const uint32_t b) {
+    TEST_ASSERT_TRUE_MESSAGE(i < count, "fewer calls than expected");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(kind, calls[i].kind, "kind of call");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE((uintptr_t)where, calls[i].where, "which port or peripheral");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(a, calls[i].a, "first argument");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(b, calls[i].b, "second argument");
+}
+
+// ---- what the recorders answer, and what they saw ----
+
+static RCC_INIT_STATUS_CODE rcc_clock_result;
+static SYSTICK_STATUS systick_result;
+static Uart_Result_t uart_result;
+static I2C_STATUS i2c_result;
+static PWM_STATUS pwm_result;
+static bool pin_is_low;
+static RCC_Config seen_rcc_config;
+static const void *seen_out;
+static const void *seen_config;
+static uint8_t seen_channel;
+
+static size_t writes_before_leaving;        // board_fail never returns: leave through longjmp
+static jmp_buf leave;
+
+void __wrap_rcc_enable_gpioa(RCC_TypeDef *rcc) { record(EV_RCC_GPIOA, rcc, 0u, 0u); }
+void __wrap_rcc_enable_gpiob(RCC_TypeDef *rcc) { record(EV_RCC_GPIOB, rcc, 0u, 0u); }
+void __wrap_rcc_enable_gpioc(RCC_TypeDef *rcc) { record(EV_RCC_GPIOC, rcc, 0u, 0u); }
+void __wrap_rcc_enable_usart2(RCC_TypeDef *rcc) { record(EV_RCC_USART2, rcc, 0u, 0u); }
+void __wrap_rcc_enable_i2c1(RCC_TypeDef *rcc) { record(EV_RCC_I2C1, rcc, 0u, 0u); }
+void __wrap_rcc_enable_tim2(RCC_TypeDef *rcc) { record(EV_RCC_TIM2, rcc, 0u, 0u); }
+
+void __wrap_rcc_mco1_enable(RCC_TypeDef *rcc, const RCC_MCO1_SOURCE source, const RCC_MCO1_PRESCALER psc) {
+    record(EV_MCO1, rcc, (uint32_t)source, (uint32_t)psc);
+}
+
+RCC_INIT_STATUS_CODE __wrap_rcc_clock_init(
+    RCC_TypeDef *rcc, FLASH_TypeDef *flash, PWR_TypeDef *pwr, const RCC_Config *config, RCC_Clocks *out
+) {
+    (void)flash; (void)pwr;
+    record(EV_CLOCK_INIT, rcc, 0u, 0u);
+    seen_rcc_config = *config;
+    if (rcc_clock_result == RCC_OK) {
+        *out = (RCC_Clocks){.sysclk_hz = 180000000u, .hclk_hz = 180000000u, .apb1_hz = 45000000u, .apb2_hz = 90000000u};
+    }
+    return rcc_clock_result;
+}
+
+SYSTICK_STATUS __wrap_systick_init(SysTick_Type *sys, const uint32_t clock) {
+    record(EV_SYSTICK_INIT, sys, clock, 0u);
+    return systick_result;
+}
+
+void __wrap_gpio_set_output(GPIO_TypeDef *port, const uint32_t pin) { record(EV_GPIO_OUTPUT, port, pin, 0u); }
+
+void __wrap_gpio_write(GPIO_TypeDef *port, const uint32_t pin, const bool on) {
+    record(EV_GPIO_WRITE, port, pin, on ? 1u : 0u);
+
+    if (writes_before_leaving != 0u && --writes_before_leaving == 0u) {
+        longjmp(leave, 1);
+    }
+}
+
+void __wrap_gpio_set_alternate(GPIO_TypeDef *port, const uint32_t pin, const uint32_t af) { record(EV_GPIO_ALT, port, pin, af); }
+void __wrap_gpio_set_speed(GPIO_TypeDef *port, const uint32_t pin, const GPIO_SPEED speed) { record(EV_GPIO_SPEED, port, pin, (uint32_t)speed); }
+void __wrap_gpio_set_pull(GPIO_TypeDef *port, const uint32_t pin, const GPIO_PULL pull) { record(EV_GPIO_PULL, port, pin, (uint32_t)pull); }
+void __wrap_gpio_set_output_type(GPIO_TypeDef *port, const uint32_t pin, const GPIO_OTYPE type) { record(EV_GPIO_OTYPE, port, pin, (uint32_t)type); }
+
+bool __wrap_gpio_is_set_low(const GPIO_TypeDef *port, const uint32_t pin) {
+    (void)port; (void)pin;
+    return pin_is_low;
+}
+
+Uart_Result_t __wrap_uart_init(Uart_t *out, USART_TypeDef *regs, const UART_CONFIG *config, const uint32_t pclk_hz) {
+    record(EV_UART_INIT, regs, config->baud_rate, pclk_hz);
+    seen_out = out;
+    return uart_result;
+}
+
+I2C_STATUS __wrap_i2c_init(I2c_t *bus, I2C_TypeDef *i2c, const I2C_Config *config, const uint32_t pclk_hz) {
+    record(EV_I2C_INIT, i2c, pclk_hz, 0u);
+    seen_out = bus;
+    seen_config = config;
+    return i2c_result;
+}
+
+PWM_STATUS __wrap_pwm_init(Pwm_t *out, TIM_TypeDef *timer, const uint8_t channel, const PWM_Config *config, const uint32_t timer_clock_hz) {
+    record(EV_PWM_INIT, timer, timer_clock_hz, 0u);
+    seen_out = out;
+    seen_channel = channel;
+    seen_config = config;
+    return pwm_result;
+}
+
+void NVIC_EnableIRQ(const IRQn_Type irq) { record(EV_NVIC_ENABLE, nullptr, (uint32_t)irq, 0u); }
+void NVIC_DisableIRQ(const IRQn_Type irq) { (void)irq; }
+void NVIC_ClearPendingIRQ(const IRQn_Type irq) { (void)irq; }
+
+static RCC_Clocks clocks;
+
+void setUp(void) {
+    memset(calls, 0, sizeof calls);
+    count = 0u;
+    rcc_clock_result = RCC_OK;
+    systick_result = SYSTICK_OK;
+    uart_result = (Uart_Result_t){.status = UART_OK};
+    i2c_result = I2C_OK;
+    pwm_result = PWM_OK;
+    pin_is_low = false;
+    seen_out = nullptr;
+    seen_config = nullptr;
+    seen_channel = 0u;
+    writes_before_leaving = 0u;
+    clocks = (RCC_Clocks){.sysclk_hz = 180000000u, .hclk_hz = 180000000u, .apb1_hz = 45000000u, .apb2_hz = 90000000u};
+}
+
+void tearDown(void) {}
+
+/* ---- clock ---- */
+
+void test_clock_init_starts_the_180_mhz_clock_and_then_systick_at_hclk(void) {
+    RCC_Clocks out = {0};
+
+    const Board_Result_t result = board_clock_init(&out);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, result.status);
+    TEST_ASSERT_EQUAL_UINT32(2u, (uint32_t)count);
+    expect(0, EV_CLOCK_INIT, RCC, 0u, 0u);
+    expect(1, EV_SYSTICK_INIT, SysTick, 180000000u, 0u);
+    TEST_ASSERT_EQUAL_UINT32(180000000u, out.hclk_hz);
+}
+
+void test_clock_init_uses_the_nucleos_8_mhz_hse_for_180_mhz(void) {
+    RCC_Clocks out = {0};
+
+    (void)board_clock_init(&out);
+
+    TEST_ASSERT_EQUAL_UINT32(BOARD_HSE_HZ, seen_rcc_config.hse_hz);
+    TEST_ASSERT_EQUAL_UINT32(180u, seen_rcc_config.plln);
+}
+
+void test_clock_init_failure_is_reported_with_the_drivers_code_and_skips_systick(void) {
+    RCC_Clocks out = {0};
+    rcc_clock_result = RCC_CR_HSERDY_NOT_READY;
+
+    const Board_Result_t result = board_clock_init(&out);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_CLOCK, result.status);
+    TEST_ASSERT_EQUAL_UINT32(RCC_CR_HSERDY_NOT_READY, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_UINT32(1u, (uint32_t)count);
+}
+
+void test_clock_init_systick_failure_is_its_own_status(void) {
+    RCC_Clocks out = {0};
+    systick_result = SYSTICK_ERR_ARG;
+
+    const Board_Result_t result = board_clock_init(&out);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_SYSTICK, result.status);
+    TEST_ASSERT_EQUAL_UINT32(SYSTICK_ERR_ARG, result.code);
+}
+
+void test_clock_init_without_an_output_touches_nothing(void) {
+    TEST_ASSERT_EQUAL(BOARD_ERR_CLOCK, board_clock_init(nullptr).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+/* ---- led and button ---- */
+
+void test_led_init_is_pa5_as_a_slow_output(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_led_init().status);
+
+    TEST_ASSERT_EQUAL_UINT32(3u, (uint32_t)count);
+    expect(0, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(1, EV_GPIO_OUTPUT, GPIOA, 5u, 0u);
+    expect(2, EV_GPIO_SPEED, GPIOA, 5u, GPIO_SPEED_LOW);
+}
+
+void test_led_set_writes_pa5(void) {
+    board_led_set(true);
+    board_led_set(false);
+
+    expect(0, EV_GPIO_WRITE, GPIOA, 5u, 1u);
+    expect(1, EV_GPIO_WRITE, GPIOA, 5u, 0u);
+}
+
+void test_button_init_only_enables_the_gpioc_clock(void) {
+    TEST_ASSERT_EQUAL(BOARD_OK, board_button_init().status);
+
+    TEST_ASSERT_EQUAL_UINT32(1u, (uint32_t)count);
+    expect(0, EV_RCC_GPIOC, RCC, 0u, 0u);
+}
+
+void test_button_is_pressed_when_pc13_is_low(void) {
+    pin_is_low = true;
+    TEST_ASSERT_TRUE(board_button_pressed());
+
+    pin_is_low = false;
+    TEST_ASSERT_FALSE(board_button_pressed());
+}
+
+/* ---- usart2 ---- */
+
+void test_usart2_init_is_pa2_pa3_af7_then_the_uart_on_apb1_then_the_interrupt_line(void) {
+    Uart_t uart;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+
+    TEST_ASSERT_EQUAL_UINT32(7u, (uint32_t)count);
+    expect(0, EV_RCC_USART2, RCC, 0u, 0u);
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ALT, GPIOA, 2u, 7u);
+    expect(3, EV_GPIO_ALT, GPIOA, 3u, 7u);
+    expect(4, EV_GPIO_SPEED, GPIOA, 2u, GPIO_SPEED_LOW);
+    expect(5, EV_UART_INIT, USART2, 115200u, 45000000u);
+    expect(6, EV_NVIC_ENABLE, nullptr, (uint32_t)USART2_IRQn, 0u);
+    TEST_ASSERT_EQUAL_PTR(&uart, seen_out);
+}
+
+void test_usart2_init_failure_carries_the_uart_status_and_leaves_the_interrupt_off(void) {
+    Uart_t uart;
+    uart_result = (Uart_Result_t){.status = UART_ERR_BRR};
+
+    const Board_Result_t result = board_usart2_init(&uart, &clocks, 115200u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, result.status);
+    TEST_ASSERT_EQUAL_UINT32(UART_ERR_BRR, result.code);
+    TEST_ASSERT_NOT_EQUAL(EV_NVIC_ENABLE, calls[count - 1u].kind);
+}
+
+void test_usart2_init_with_null_arguments_touches_nothing(void) {
+    Uart_t uart;
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, board_usart2_init(nullptr, &clocks, 115200u).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, board_usart2_init(&uart, nullptr, 115200u).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+/* ---- i2c1 ---- */
+
+void test_i2c1_init_is_pb8_pb9_af4_open_drain_pulled_up_and_fast(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(11u, (uint32_t)count);
+    expect(0, EV_RCC_GPIOB, RCC, 0u, 0u);
+    expect(1, EV_GPIO_ALT, GPIOB, 8u, 4u);
+    expect(2, EV_GPIO_ALT, GPIOB, 9u, 4u);
+    expect(3, EV_GPIO_OTYPE, GPIOB, 8u, GPIO_OTYPE_OPEN_DRAIN);
+    expect(4, EV_GPIO_OTYPE, GPIOB, 9u, GPIO_OTYPE_OPEN_DRAIN);
+    expect(5, EV_GPIO_PULL, GPIOB, 8u, GPIO_PULL_UP);
+    expect(6, EV_GPIO_PULL, GPIOB, 9u, GPIO_PULL_UP);
+    expect(7, EV_GPIO_SPEED, GPIOB, 8u, GPIO_SPEED_HIGH);
+    expect(8, EV_GPIO_SPEED, GPIOB, 9u, GPIO_SPEED_HIGH);
+    expect(9, EV_RCC_I2C1, RCC, 0u, 0u);
+    expect(10, EV_I2C_INIT, I2C1, 45000000u, 0u);
+    TEST_ASSERT_EQUAL_PTR(&bus, seen_out);
+    TEST_ASSERT_EQUAL_PTR(&config, seen_config);
+}
+
+void test_i2c1_init_switches_the_peripheral_clock_on_after_the_pins_are_set(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+
+    (void)board_i2c1_init(&bus, &clocks, &config);
+
+    size_t last_pin = 0u;
+    size_t clock_on = 0u;
+    for (size_t i = 0u; i < count; i++) {
+        if (calls[i].kind == EV_GPIO_SPEED) { last_pin = i; }
+        if (calls[i].kind == EV_RCC_I2C1) { clock_on = i; }
+    }
+    TEST_ASSERT_TRUE(clock_on > last_pin);
+}
+
+void test_i2c1_init_failure_carries_the_i2c_status(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+    i2c_result = I2C_ERR_CONFIG;
+
+    const Board_Result_t result = board_i2c1_init(&bus, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, result.status);
+    TEST_ASSERT_EQUAL_UINT32(I2C_ERR_CONFIG, result.code);
+}
+
+void test_i2c1_init_with_null_arguments_touches_nothing(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, board_i2c1_init(nullptr, &clocks, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, board_i2c1_init(&bus, nullptr, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, board_i2c1_init(&bus, &clocks, nullptr).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+/* ---- pwm (the servo) ---- */
+
+void test_pwm_init_is_pa0_af1_on_tim2_channel_1_with_the_timer_clock(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(4u, (uint32_t)count);
+    expect(0, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(1, EV_RCC_TIM2, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ALT, GPIOA, 0u, 1u);
+    expect(3, EV_PWM_INIT, TIM2, 90000000u, 0u);            // APB1 is divided by 4, so its timers run at twice 45 MHz
+    TEST_ASSERT_EQUAL_UINT8(1u, seen_channel);
+    TEST_ASSERT_EQUAL_PTR(&pwm, seen_out);
+    TEST_ASSERT_EQUAL_PTR(&config, seen_config);
+}
+
+void test_pwm_init_sets_the_clocks_and_the_pin_before_the_timer(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+
+    (void)board_pwm_init(&pwm, &clocks, &config);
+
+    TEST_ASSERT_EQUAL_INT(EV_PWM_INIT, calls[count - 1u].kind);
+}
+
+void test_pwm_init_failure_carries_the_pwm_status(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    pwm_result = PWM_ERR_NULL;
+
+    const Board_Result_t result = board_pwm_init(&pwm, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, result.status);
+    TEST_ASSERT_EQUAL_UINT32(PWM_ERR_NULL, result.code);
+}
+
+void test_pwm_init_with_a_clock_that_gives_no_timer_clock_touches_nothing(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    clocks.hclk_hz = 0u;
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(&pwm, &clocks, &config).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+void test_pwm_init_with_null_arguments_touches_nothing(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(nullptr, &clocks, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(&pwm, nullptr, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(&pwm, &clocks, nullptr).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+/* ---- mco1 ---- */
+
+void test_mco1_is_the_pll_divided_by_5_on_pa8(void) {
+    board_mco1_enable();
+
+    TEST_ASSERT_EQUAL_UINT32(4u, (uint32_t)count);
+    expect(0, EV_MCO1, RCC, RCC_MCO1_SRC_PLL, RCC_MCO1_DIV_5);
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ALT, GPIOA, 8u, 0u);
+    expect(3, EV_GPIO_SPEED, GPIOA, 8u, GPIO_SPEED_HIGH);
+}
+
+/* ---- fail ---- */
+
+void test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5(void) {
+    writes_before_leaving = 5u;                       // leave at the first write of the second round
+
+    if (setjmp(leave) == 0) {
+        board_fail(2u);
+        TEST_FAIL_MESSAGE("board_fail returned");
+    }
+
+    expect(0, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(1, EV_GPIO_OUTPUT, GPIOA, 5u, 0u);
+    expect(2, EV_GPIO_WRITE, GPIOA, 5u, 1u);
+    expect(3, EV_GPIO_WRITE, GPIOA, 5u, 0u);
+    expect(4, EV_GPIO_WRITE, GPIOA, 5u, 1u);
+    expect(5, EV_GPIO_WRITE, GPIOA, 5u, 0u);
+    expect(6, EV_GPIO_WRITE, GPIOA, 5u, 1u);          // the pause is over, the code starts again
+    TEST_ASSERT_EQUAL_UINT32(7u, (uint32_t)count);
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_clock_init_starts_the_180_mhz_clock_and_then_systick_at_hclk);
+    RUN_TEST(test_clock_init_uses_the_nucleos_8_mhz_hse_for_180_mhz);
+    RUN_TEST(test_clock_init_failure_is_reported_with_the_drivers_code_and_skips_systick);
+    RUN_TEST(test_clock_init_systick_failure_is_its_own_status);
+    RUN_TEST(test_clock_init_without_an_output_touches_nothing);
+    RUN_TEST(test_led_init_is_pa5_as_a_slow_output);
+    RUN_TEST(test_led_set_writes_pa5);
+    RUN_TEST(test_button_init_only_enables_the_gpioc_clock);
+    RUN_TEST(test_button_is_pressed_when_pc13_is_low);
+    RUN_TEST(test_usart2_init_is_pa2_pa3_af7_then_the_uart_on_apb1_then_the_interrupt_line);
+    RUN_TEST(test_usart2_init_failure_carries_the_uart_status_and_leaves_the_interrupt_off);
+    RUN_TEST(test_usart2_init_with_null_arguments_touches_nothing);
+    RUN_TEST(test_i2c1_init_is_pb8_pb9_af4_open_drain_pulled_up_and_fast);
+    RUN_TEST(test_i2c1_init_switches_the_peripheral_clock_on_after_the_pins_are_set);
+    RUN_TEST(test_i2c1_init_failure_carries_the_i2c_status);
+    RUN_TEST(test_i2c1_init_with_null_arguments_touches_nothing);
+    RUN_TEST(test_pwm_init_is_pa0_af1_on_tim2_channel_1_with_the_timer_clock);
+    RUN_TEST(test_pwm_init_sets_the_clocks_and_the_pin_before_the_timer);
+    RUN_TEST(test_pwm_init_failure_carries_the_pwm_status);
+    RUN_TEST(test_pwm_init_with_a_clock_that_gives_no_timer_clock_touches_nothing);
+    RUN_TEST(test_pwm_init_with_null_arguments_touches_nothing);
+    RUN_TEST(test_mco1_is_the_pll_divided_by_5_on_pa8);
+    RUN_TEST(test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5);
+    return UNITY_END();
+}

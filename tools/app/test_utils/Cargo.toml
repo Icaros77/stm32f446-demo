@@ -1,0 +1,10 @@
+[package]
+name = "test_utils"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+contracts = { path = "../contracts" }
+mockall = "0.15.0"
+crc32fast = "1.5.6"

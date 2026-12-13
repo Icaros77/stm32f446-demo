@@ -1,0 +1,230 @@
+cmake_minimum_required(VERSION 3.20)
+project(firmware_tests C)
+
+set(CMAKE_C_STANDARD 23)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+enable_testing()
+
+add_library(host_flags INTERFACE)
+target_compile_options(host_flags INTERFACE -Wall -Wextra -Wshadow -Wswitch-enum -Wconversion -g -fsanitize=address,undefined)
+target_link_options(host_flags INTERFACE -fsanitize=address,undefined)
+
+set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+# ST's device headers on the host. Our own stub core_cm4.h (tests/stubs) must come
+# BEFORE the real core headers, which are not on this path on purpose.
+add_library(cmsis_host INTERFACE)
+target_include_directories(cmsis_host BEFORE INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
+target_include_directories(cmsis_host SYSTEM INTERFACE ${FW}/third_party/cmsis-device-f4/Include)
+target_compile_definitions(cmsis_host INTERFACE STM32F446xx)
+
+include(FetchContent)
+FetchContent_Declare(unity
+        GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
+        GIT_TAG v2.6.0)
+FetchContent_MakeAvailable(unity)
+# lets a test main call UnityParseOptions(argc, argv): ./test_x -n <name> | -f <substring> | -l
+target_compile_definitions(unity PUBLIC UNITY_USE_COMMAND_LINE_ARGS)
+target_compile_options(unity PRIVATE -Wno-error=missing-declarations -Wno-missing-declarations)
+
+find_package(cmocka REQUIRED)
+
+function(add_unity_test name)
+    cmake_parse_arguments(T "" "" "SOURCES;INCLUDES;WRAPS" ${ARGN})
+    add_executable(test_${name} test_${name}.c ${T_SOURCES})
+    target_include_directories(test_${name} PRIVATE ${T_INCLUDES})
+    target_link_libraries(test_${name} PRIVATE host_flags cmsis_host unity)
+    foreach(fn IN LISTS T_WRAPS)
+        target_link_options(test_${name} PRIVATE -Wl,--wrap=${fn})
+    endforeach()
+    add_test(NAME ${name} COMMAND test_${name})
+endfunction()
+
+function(add_cmocka_test name)
+    cmake_parse_arguments(T "" "" "SOURCES;INCLUDES;WRAPS" ${ARGN})
+    add_executable(test_${name} test_${name}.c ${T_SOURCES})
+    target_include_directories(test_${name} PRIVATE ${T_INCLUDES})
+    target_link_libraries(test_${name} PRIVATE host_flags cmsis_host cmocka)
+    foreach(fn IN LISTS T_WRAPS)
+        target_link_options(test_${name} PRIVATE -Wl,--wrap=${fn})
+    endforeach()
+    add_test(NAME ${name} COMMAND test_${name})
+endfunction()
+
+function(add_fw_test name)
+    cmake_parse_arguments(T "" "" "SOURCES;INCLUDES" ${ARGN})
+    add_executable(test_${name} test_${name}.c ${T_SOURCES})
+    target_include_directories(test_${name} PRIVATE . ${T_INCLUDES})
+    target_link_libraries(test_${name} PRIVATE host_flags cmsis_host)
+    add_test(NAME ${name} COMMAND test_${name})
+endfunction()
+
+add_unity_test(gpio
+        SOURCES ${FW}/drivers/gpio/gpio.c
+        INCLUDES ${FW}/drivers/gpio/include ${FW}/common/include
+)
+
+add_unity_test(board
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
+        ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init
+)
+
+add_unity_test(app
+        SOURCES ${FW}/app/app.c ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c
+        ${FW}/drivers/mpu6050/mpu6050.c ${FW}/drivers/pwm/pwm.c ${FW}/drivers/servo/servo.c
+        ${FW}/common/ring_buffer.c ${FW}/common/common.c
+        INCLUDES ${FW}/app/include ${FW}/common/include ${FW}/serial/include ${FW}/drivers/uart/include
+        ${FW}/drivers/i2c/include ${FW}/drivers/mpu6050/include ${FW}/drivers/pwm/include ${FW}/drivers/servo/include
+        WRAPS i2c_read_regs i2c_write_reg
+)
+
+add_unity_test(systick
+        SOURCES ${FW}/drivers/systick/systick.c
+        INCLUDES ${FW}/drivers/systick/include
+)
+
+add_unity_test(rcc
+        SOURCES ${FW}/drivers/rcc/rcc.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/rcc/include ${FW}/common/include)
+
+add_cmocka_test(rcc_waits
+        SOURCES ${FW}/drivers/rcc/rcc.c
+        INCLUDES ${FW}/drivers/rcc/include ${FW}/common/include
+        WRAPS common_wait_for)
+
+add_unity_test(fault
+        SOURCES ${FW}/drivers/fault/fault.c
+        INCLUDES ${FW}/drivers/fault/include
+)
+
+add_unity_test(uart
+        SOURCES ${FW}/drivers/uart/uart.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/uart/include ${FW}/common/include
+)
+
+add_unity_test(serial
+        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+        WRAPS uart_irq_disable
+)
+
+add_unity_test(serial_rx
+        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+)
+
+add_unity_test(serial_tx
+        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+)
+
+add_unity_test(rcc_clocks
+        SOURCES ${FW}/drivers/rcc/rcc.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/rcc/include ${FW}/common/include)
+
+add_unity_test(rcc_config
+        SOURCES ${FW}/drivers/rcc/rcc.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/rcc/include ${FW}/common/include)
+
+add_unity_test(rcc_init
+        SOURCES ${FW}/drivers/rcc/rcc.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/rcc/include ${FW}/common/include)
+
+add_unity_test(i2c_timing
+        SOURCES ${FW}/drivers/i2c/i2c.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/i2c/include ${FW}/common/include
+)
+
+# The master tests replace common_wait_for with a scripted fake (see the test file).
+add_unity_test(i2c_master
+        SOURCES ${FW}/drivers/i2c/i2c.c
+        INCLUDES ${FW}/drivers/i2c/include ${FW}/common/include
+        WRAPS common_wait_for
+)
+
+add_unity_test(ring_buffer
+        SOURCES ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/common/include
+)
+
+add_unity_test(mpu6050
+        SOURCES ${FW}/drivers/mpu6050/mpu6050.c
+        INCLUDES ${FW}/drivers/mpu6050/include ${FW}/drivers/i2c/include
+)
+
+add_unity_test(common_format
+        SOURCES ${FW}/common/common.c
+        INCLUDES ${FW}/common/include
+)
+
+add_unity_test(pwm
+    SOURCES ${FW}/drivers/pwm/pwm.c
+    INCLUDES ${FW}/drivers/pwm/include
+)
+
+add_unity_test(servo
+    SOURCES ${FW}/drivers/servo/servo.c
+    INCLUDES ${FW}/drivers/servo/include ${FW}/drivers/pwm/include
+)
+
+add_unity_test(crc32
+    SOURCES ${FW}/common/common.c
+    INCLUDES ${FW}/common/include
+)
+
+
+add_unity_test(image
+    SOURCES ${FW}/boot/boot.c ${FW}/common/common.c
+    INCLUDES ${FW}/boot/include ${FW}/common/include
+)
+
+
+add_unity_test(flash
+    SOURCES ${FW}/drivers/flash/flash.c ${FW}/common/common.c
+    INCLUDES ${FW}/drivers/flash/include ${FW}/common/include
+    WRAPS common_wait_for
+)
+
+add_unity_test(protocol
+    SOURCES ${FW}/bootloader/protocol.c ${FW}/common/common.c
+    INCLUDES ${FW}/bootloader/include ${FW}/boot/include ${FW}/drivers/flash/include ${FW}/common/include ${FW}/logger/include
+)
+
+add_unity_test(app_flash
+    SOURCES ${FW}/bootloader/app_flash.c ${FW}/drivers/flash/flash.c ${FW}/common/common.c
+    INCLUDES ${FW}/bootloader/include ${FW}/boot/include ${FW}/drivers/flash/include ${FW}/common/include
+    WRAPS common_wait_for
+)
+
+add_unity_test(handlers
+        SOURCES ${FW}/bootloader/handlers.c
+        INCLUDES ${FW}/bootloader/include ${FW}/boot/include ${FW}/drivers/flash/include ${FW}/drivers/uart/include ${FW}/common/include ${FW}/logger/include
+        WRAPS bootloader_erase_app bootloader_write_app image_validate image_get_entry bootloader_jump
+)
+
+# ---- host script tests: tools/upload.py against the real protocol.c on a pseudo-terminal ----
+add_executable(proto_sim sim/proto_sim.c sim/pty.c ${FW}/bootloader/protocol.c ${FW}/common/common.c ${FW}/boot/boot.c)
+target_include_directories(proto_sim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sim ${FW}/bootloader/include ${FW}/boot/include
+        ${FW}/drivers/flash/include ${FW}/common/include ${FW}/logger/include)
+target_link_libraries(proto_sim PRIVATE host_flags cmsis_host)
+
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+    add_test(NAME upload_script
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_upload.py $<TARGET_FILE:proto_sim>)
+endif ()
+
+# ---- the Rust CLI (tools/app): its unit tests, and the built binary against proto_sim ----
+find_program(CARGO cargo)
+if (CARGO AND Python3_FOUND)
+    set(CLI_DIR ${FW}/tools/app)
+    add_test(NAME cli_build COMMAND ${CARGO} build --manifest-path ${CLI_DIR}/Cargo.toml)
+    add_test(NAME cli_unit COMMAND ${CARGO} test --workspace --manifest-path ${CLI_DIR}/Cargo.toml)
+    add_test(NAME cli_vs_sim
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_rust.py
+                    $<TARGET_FILE:proto_sim> ${CLI_DIR}/target/debug/app)
+    set_tests_properties(cli_build PROPERTIES FIXTURES_SETUP cli_binary)
+    set_tests_properties(cli_unit cli_vs_sim PROPERTIES FIXTURES_REQUIRED cli_binary)
+endif ()
