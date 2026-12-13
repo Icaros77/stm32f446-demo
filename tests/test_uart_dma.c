@@ -55,9 +55,9 @@ static uint32_t wait_calls;
 static uint32_t cr3_at_wait[2];
 static bool wait_result;
 
-Dma_Result_t __real_dma_start(Dma_t *, uintptr_t, uint8_t *, uint16_t);
+Dma_Result_t __real_dma_start(Dma_t *, uintptr_t, void *, uint16_t);
 
-Dma_Result_t __wrap_dma_start(Dma_t *dma, const uintptr_t peripheral, uint8_t *memory, const uint16_t count) {
+Dma_Result_t __wrap_dma_start(Dma_t *dma, const uintptr_t peripheral, void *memory, const uint16_t count) {
     start_calls++;
     start_peripheral = peripheral;
     start_memory = memory;

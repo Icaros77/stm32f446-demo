@@ -22,9 +22,11 @@ The logging layer is postponed on purpose.
 
 ## 1. Firmware infrastructure
 
-- [x] **DMA driver** (`drivers/dma`): one stream, host-tested (42 tests), the clock enable.
-- [x] `board_dma1`: the eight streams of DMA1 with a claim per stream, the clock and the
-      NVIC line (11 tests).
+- [x] **DMA driver** (`drivers/dma`): one stream, 8, 16 or 32-bit items, host-tested (53 tests), the clock enable.
+- [x] `board_dma1` and `board_dma2`: the eight streams of each controller with a claim per
+      stream, the clock and the NVIC line (11 tests each). The steps are written once, in
+      `board_dma.c`; the two files hold what is different (registers, NVIC lines, clock). DMA2
+      is the one ADC1 is served by.
 - [ ] **DMA for the UART.** Done and host-tested: the `uart` hooks (`uart_dma_enable` /
       `_disable`, EIE tied to RX, `uart_data_address`), the `uart_dma` driver that pairs a UART
       with its streams, `board_usart2_dma_init` (stream 5 is RX and stream 6 is TX, channel 4;
@@ -33,6 +35,24 @@ The logging layer is postponed on purpose.
       the half and full transfer interrupts, TX in contiguous pieces of the ring). Left: wire it
       into `main.c` (the two stream handlers) and prove it with the loop test over the Pi 5;
       the IDLE flag and interrupt, if anything ends up using them.
+- [x] **`dma_ring`** (`drivers/dma_ring`, 41 tests): the CPU's side of a circular buffer a stream
+      fills (items written in all, lap counting from the half and full transfer interrupts,
+      overrun with a `dropped` count, a contiguous run to read and consume). `serial`'s DMA
+      mode uses it; the ADC scan will too.
+- [ ] **`dma_ring` holds the `Dma_t`** of its stream, because the count needs two reads in a fixed
+      order (the interrupt's floor, then the stream's position) and only the ring can make sure
+      of it. That is right while the ring is only ever made for a DMA stream. If something else
+      ever needs the same bookkeeping (a position that comes from somewhere else: a timer
+      counter, a software writer), the ring has to be split: a pure counting core that takes the
+      two reads as a pair, and the stream a thin layer over it. Look again before a second kind
+      of user appears. The first likely one is the DAC: a circular memory-to-peripheral stream
+      that plays a waveform from a buffer. There the CPU is the writer and the stream the reader,
+      so the ring is the mirror image: it has to tell how much room is free to write without
+      overtaking the stream, and `dma_ring_init` refuses such a stream today
+      (`DMA_RING_BAD_DIRECTION`) because the counts would silently be wrong.
+- [ ] `uart_dma_rx_head` (and `Uart_Dma_t.rx_size`, only set for it) is no longer used by
+      `serial`: the ring reads the stream itself. Delete it with its tests, or keep it if
+      something else wants the position.
 - [ ] DMA for the SPI display, when there is one.
 - [ ] **Logging layer.** Fill the `source` field of the result structs, replace the blink codes
       where a sink exists, sinks as a vtable with one target per sink driver. Needs one central
@@ -90,12 +110,23 @@ The logging layer is postponed on purpose.
       needs at least 10 us of sampling, which at 22.5 MHz only the 480-cycle setting gives,
       and up to 10 us to start; slope 2.5 mV/degC, 0.76 V at 25 degC. Still to check: the
       trigger select values, the VBAT divider (taken as 4 here), the units of the VREFINT and
-      VBAT sampling times (taken as microseconds), the overrun behaviour. Two things it forces on the
-      DMA work: a data-size field in `Dma_Config` (the driver only does 8-bit transfers, the
-      ADC needs 16-bit), and extracting `dma_ring` from `serial_dma` (the circular buffer a
-      stream fills: lap counting, produced count, overrun detection), so the UART's DMA mode
-      and the ADC scan sit on the same tested code. Not before the ADC exists: with one user
-      the shape is a guess. [suggested]
+      VBAT sampling times (taken as microseconds), the overrun behaviour. The scan forces two
+      things on the DMA work: the data-size field in `Dma_Config` (done: 8, 16 or 32 bit, with
+      a check that both addresses suit it; 53 tests), and extracting `dma_ring` from
+      `serial_dma` (done, see above), so the UART's DMA mode and the ADC scan sit on the same
+      tested code.
+      **First use of the scan: a MAX9814 microphone, recorded live.** Decided: 16 kHz (what the
+      speech models on the Pi 5 expect), 16-bit samples, streamed live and not limited to a few
+      seconds (the model has to hear the silences too), at 921600 baud (900000 would also work
+      from the chip's side, it is exact at 45 MHz; 921600 is a standard rate on the Pi's side).
+      The sample rate comes from a timer: TIM8 TRGO, `EXTSEL = 0b1110` (confirmed). The module's
+      output sits at about 1.25 V with up to 2 Vpp (from memory: check its page), so the signal
+      uses about 11 of the 12 bits; an RC low-pass of about 7 kHz in front of the pin keeps what
+      is above 8 kHz from folding into the voice. Steps: `dma_ring`, `board_dma2`, the ADC scan
+      and trigger bits, a timer-trigger driver for TIM8, `adc_dma`, the board wiring, a mic lib
+      (DC offset, RMS, peak, clipping), the framed audio packets (sequence number, rate, CRC32)
+      with the DMA serial mode wired into `main.c`, and a `record` command in the Rust CLI that
+      writes a 16 kHz mono 16-bit WAV file.
 - [ ] **Timer features beyond PWM:** input capture (measure a pulse or a frequency), quadrature
       encoder mode, one-pulse mode. [suggested]
 - [ ] **DC motor** on its own timer (TIM3 or TIM4), with an H-bridge driver and direction.

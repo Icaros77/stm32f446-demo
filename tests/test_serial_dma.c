@@ -10,8 +10,8 @@
 //   finish_tx()     the transmit stream ends its transfer: EN clears, TC is set, the interrupt runs
 // Three calls are wrapped: uart_dma_tx_start (to see which piece of the ring was handed to the
 // stream, and to refuse), ring_buffer_peek (to play the writer at the very moment the transmit
-// interrupt found the ring empty) and uart_dma_rx_head (to let the stream cross a half right
-// after the position was sampled).
+// interrupt found the ring empty) and dma_remaining (to let the stream cross a half right after
+// the position was sampled).
 //
 // What a host test cannot show: that the lap counting holds with real interrupt timing, that the
 // dummy DR read really clears the flags, that the stream really reads DR. The Pi 5 loop test does.
@@ -76,10 +76,10 @@ static void (*after_head)(void);
 
 Uart_Dma_Result_t __real_uart_dma_tx_start(Uart_Dma_t *, const uint8_t *, uint16_t);
 uint32_t __real_ring_buffer_peek(const Ring_Buffer *, const uint8_t **);
-uint16_t __real_uart_dma_rx_head(const Uart_Dma_t *);
+uint16_t __real_dma_remaining(const Dma_t *);
 
-uint16_t __wrap_uart_dma_rx_head(const Uart_Dma_t *dma) {
-    const uint16_t head = __real_uart_dma_rx_head(dma);
+uint16_t __wrap_dma_remaining(const Dma_t *dma) {
+    const uint16_t head = __real_dma_remaining(dma);
 
     if (after_head != nullptr) {
         void (*hook)(void) = after_head;
@@ -181,7 +181,8 @@ void setUp(void) {
     memset(tx_len, 0, sizeof tx_len);
 
     const Dma_Config rx = {.channel = 4u, .direction = DMA_DIR_PERIPHERAL_TO_MEMORY, .circular = true,
-                           .priority = DMA_PRIORITY_HIGH, .irq = 0u};
+                           .priority = DMA_PRIORITY_HIGH,
+                           .irq = DMA_IRQ_HALF_TRANSFER | DMA_IRQ_TRANSFER_COMPLETE};
     const Dma_Config tx = {.channel = 4u, .direction = DMA_DIR_MEMORY_TO_PERIPHERAL, .circular = false,
                            .priority = DMA_PRIORITY_MEDIUM, .irq = 0u};
     TEST_ASSERT_EQUAL(DMA_OK, dma_init(&rx_dma, &controller, &rx_stream, 5u, &rx).status);
@@ -256,7 +257,8 @@ void test_init_dma_accepts_the_smallest_and_the_largest_ring(void) {
     Dma_t rx;
     Dma_t tx;
     Uart_Dma_t fresh;
-    const Dma_Config rxc = {.channel = 4u, .direction = DMA_DIR_PERIPHERAL_TO_MEMORY, .circular = true};
+    const Dma_Config rxc = {.channel = 4u, .direction = DMA_DIR_PERIPHERAL_TO_MEMORY, .circular = true,
+                            .irq = DMA_IRQ_HALF_TRANSFER | DMA_IRQ_TRANSFER_COMPLETE};
     const Dma_Config txc = {.channel = 4u, .direction = DMA_DIR_MEMORY_TO_PERIPHERAL};
     DMA_Stream_TypeDef rs = {0};
     DMA_Stream_TypeDef ts = {0};
@@ -266,6 +268,27 @@ void test_init_dma_accepts_the_smallest_and_the_largest_ring(void) {
 
     TEST_ASSERT_EQUAL(SERIAL_OK, serial_init_dma(&other, &fresh, big, 32768u, big, 2u).status);
     TEST_ASSERT_EQUAL_UINT32(32768u, rs.NDTR);
+}
+
+void test_init_dma_with_a_receive_stream_that_does_not_raise_the_half_interrupts_fails_with_dma_and_what_is_missing(void) {
+    Serial_t other;
+    Dma_t rx;
+    Dma_t tx;
+    Uart_Dma_t fresh;
+    const Dma_Config rxc = {.channel = 4u, .direction = DMA_DIR_PERIPHERAL_TO_MEMORY, .circular = true};   // no irq
+    const Dma_Config txc = {.channel = 4u, .direction = DMA_DIR_MEMORY_TO_PERIPHERAL};
+    DMA_Stream_TypeDef rs = {0};
+    DMA_Stream_TypeDef ts = {0};
+    TEST_ASSERT_EQUAL(DMA_OK, dma_init(&rx, &controller, &rs, 5u, &rxc).status);
+    TEST_ASSERT_EQUAL(DMA_OK, dma_init(&tx, &controller, &ts, 6u, &txc).status);
+    TEST_ASSERT_EQUAL(UART_DMA_OK, uart_dma_init(&fresh, &uart, &rx, &tx).status);
+
+    const Serial_Result_t result = serial_init_dma(&other, &fresh, rx_buf, RX_SIZE, tx_buf, TX_SIZE);
+
+    TEST_ASSERT_EQUAL(SERIAL_ERR_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(DMA_RING_BAD_NO_HALF_IRQ | DMA_RING_BAD_NO_FULL_IRQ, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, rs.NDTR);                  // and the stream was not started
+    TEST_ASSERT_BITS(0x1u, 0x0u, rs.CR);
 }
 
 void test_init_dma_when_the_stream_will_not_start_fails_with_dma_and_its_status(void) {
@@ -417,21 +440,22 @@ void test_read_is_right_when_the_stream_crosses_a_half_between_the_two_reads(voi
     isr_runs = true;
     after_head = stream_writes_the_byte_that_crosses_the_half;
 
-    // the position was sampled at 7, then the stream wrote byte 8 and the interrupt moved the floor
-    TEST_ASSERT_EQUAL_UINT32(7u, (uint32_t)serial_read(&s, out, sizeof out));
+    // the position was sampled at 7, then the stream wrote byte 8 and the interrupt moved the floor.
+    // The read goes round again and takes the 8th as well; read in the wrong order the first look
+    // would have counted 8 + 15 bytes, an overrun
+    TEST_ASSERT_EQUAL_UINT32(8u, (uint32_t)serial_read(&s, out, sizeof out));
 
-    expect_bytes(out, 0u, 7u);
+    expect_bytes(out, 0u, 8u);
     TEST_ASSERT_EQUAL_UINT32(0u, serial_stats(&s).dropped);
-    TEST_ASSERT_EQUAL_UINT32(1u, (uint32_t)serial_read(&s, out, sizeof out));       // the 8th is there next time
-    expect_bytes(out, 7u, 1u);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)serial_read(&s, out, sizeof out));
 }
 
 void test_read_is_right_when_the_byte_counters_pass_2_to_the_32(void) {
     uint8_t out[32] = {0};
     total = 0xFFFFFFF8u;            // slot 8 of the buffer, in the second half
     rx_stream.NDTR = 8u;
-    atomic_store(&s.dma.rx_floor, 0xFFFFFFF8u);
-    s.dma.rx_consumed = 0xFFFFFFF8u;
+    atomic_store(&s.dma.rx_ring.floor, 0xFFFFFFF8u);
+    s.dma.rx_ring.consumed = 0xFFFFFFF8u;
 
     dma_writes(12u);                // crosses the end of the lap and the wrap of the counter
 
@@ -454,7 +478,7 @@ void test_rx_irq_on_half_transfer_adds_half_a_buffer_and_clears_the_flag(void) {
     controller.HISR = RX_HT;
     serial_dma_rx_irq(&s);
 
-    TEST_ASSERT_EQUAL_UINT32(HALF, atomic_load(&s.dma.rx_floor));
+    TEST_ASSERT_EQUAL_UINT32(HALF, atomic_load(&s.dma.rx_ring.floor));
     TEST_ASSERT_EQUAL_HEX32(RX_HT, controller.HIFCR);
 }
 
@@ -462,7 +486,7 @@ void test_rx_irq_on_transfer_complete_adds_half_a_buffer_and_clears_the_flag(voi
     controller.HISR = RX_TC;
     serial_dma_rx_irq(&s);
 
-    TEST_ASSERT_EQUAL_UINT32(HALF, atomic_load(&s.dma.rx_floor));
+    TEST_ASSERT_EQUAL_UINT32(HALF, atomic_load(&s.dma.rx_ring.floor));
     TEST_ASSERT_EQUAL_HEX32(RX_TC, controller.HIFCR);
 }
 
@@ -470,14 +494,14 @@ void test_rx_irq_with_both_flags_set_adds_a_whole_buffer(void) {
     controller.HISR = RX_HT | RX_TC;
     serial_dma_rx_irq(&s);
 
-    TEST_ASSERT_EQUAL_UINT32(RX_SIZE, atomic_load(&s.dma.rx_floor));
+    TEST_ASSERT_EQUAL_UINT32(RX_SIZE, atomic_load(&s.dma.rx_ring.floor));
 }
 
 void test_rx_irq_with_no_flag_changes_nothing(void) {
     controller.HISR = TX_TC;        // the other stream's flag is not ours
     serial_dma_rx_irq(&s);
 
-    TEST_ASSERT_EQUAL_UINT32(0u, atomic_load(&s.dma.rx_floor));
+    TEST_ASSERT_EQUAL_UINT32(0u, atomic_load(&s.dma.rx_ring.floor));
     TEST_ASSERT_EQUAL_HEX32(0u, controller.HIFCR);
 }
 
@@ -752,6 +776,7 @@ static void run_init_and_read_tests(void) {
     RUN_TEST(test_init_dma_without_both_streams_fails_with_dma);
     RUN_TEST(test_init_dma_rejects_ring_sizes_the_stream_cannot_use);
     RUN_TEST(test_init_dma_accepts_the_smallest_and_the_largest_ring);
+    RUN_TEST(test_init_dma_with_a_receive_stream_that_does_not_raise_the_half_interrupts_fails_with_dma_and_what_is_missing);
     RUN_TEST(test_init_dma_when_the_stream_will_not_start_fails_with_dma_and_its_status);
 
     RUN_TEST(test_read_with_nothing_received_returns_zero);

@@ -10,6 +10,8 @@
 // the driver:
 //   CR:  EN 0x1, DMEIE 0x2, TEIE 0x4, HTIE 0x8, TCIE 0x10, DIR memory-to-peripheral 0x40,
 //        CIRC 0x100, MINC 0x400, PL at bit 16, CHSEL at bit 25
+//        PSIZE at bit 11 and MSIZE at bit 13, two bits each: 0 is 8 bit, 1 is 16 bit, 2 is 32 bit,
+//        so a 16-bit item sets 0x800 | 0x2000 = 0x2800 and a 32-bit item 0x1000 | 0x4000 = 0x5000
 //   The five flags of a stream, relative to where its group starts:
 //        FEIF 0x01, DMEIF 0x04, TEIF 0x08, HTIF 0x10, TCIF 0x20 (bits 1, 6 and 7 are reserved)
 //   Where the groups start: stream 0 or 4 at bit 0, 1 or 5 at bit 6, 2 or 6 at bit 16,
@@ -100,6 +102,9 @@ static void init_ok(const uint8_t index, const Dma_Config config) {
 // the address of USART2's data register: USART2 at 0x40004400, DR at offset 4
 #define USART2_DR 0x40004404u
 
+// ADC1 at 0x40012000, DR at offset 0x4C
+#define ADC1_DR 0x4001204Cu
+
 /* ---- dma_init ---- */
 
 void test_init_writes_the_control_register_of_a_receive_stream(void) {
@@ -170,6 +175,63 @@ void test_init_keeps_a_copy_of_the_config_in_the_handle(void) {
     TEST_ASSERT_FALSE(dma.config.circular);
     TEST_ASSERT_EQUAL(DMA_PRIORITY_MEDIUM, dma.config.priority);
     TEST_ASSERT_EQUAL_HEX32(DMA_IRQ_TRANSFER_COMPLETE, dma.config.irq);
+}
+
+void test_init_with_16_bit_items_sets_both_size_fields(void) {
+    // the shape of an ADC scan: channel 0, peripheral to memory, circular, high priority, HT and TC
+    const Dma_Config config = {
+        .channel = 0u,
+        .direction = DMA_DIR_PERIPHERAL_TO_MEMORY,
+        .circular = true,
+        .priority = DMA_PRIORITY_HIGH,
+        .irq = DMA_IRQ_HALF_TRANSFER | DMA_IRQ_TRANSFER_COMPLETE,
+        .data_size = DMA_SIZE_16BIT,
+    };
+
+    init_ok(0u, config);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00022D18u, stream.CR);
+}
+
+void test_init_with_32_bit_items_sets_both_size_fields(void) {
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_32BIT;
+
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL_HEX32(RX_CR | 0x5000u, stream.CR);
+}
+
+void test_init_with_8_bit_items_written_out_is_the_same_as_leaving_it_out(void) {
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_8BIT;
+
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL_HEX32(RX_CR, stream.CR);
+}
+
+void test_init_with_an_item_size_that_does_not_exist_is_a_config_error_and_writes_nothing(void) {
+    Dma_Config config = rx_config();
+    config.data_size = (DMA_SIZE)3u;                // the reserved value of PSIZE and MSIZE
+    stream.CR = 0x00000400u;
+    Dma_t handle;
+    memset(&handle, 0x5A, sizeof handle);
+
+    const Dma_Result_t result = dma_init(&handle, &controller, &stream, 5u, &config);
+
+    TEST_ASSERT_EQUAL(DMA_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_HEX32(0x00000400u, stream.CR);
+    TEST_ASSERT_EACH_EQUAL_UINT8(0x5A, &handle, sizeof handle);
+}
+
+void test_init_keeps_the_item_size_in_the_handle(void) {
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_16BIT;
+
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL(DMA_SIZE_16BIT, dma.config.data_size);
 }
 
 void test_init_accepts_every_stream_index(void) {
@@ -295,6 +357,82 @@ void test_start_keeps_the_configuration_of_the_control_register(void) {
     TEST_ASSERT_EQUAL(DMA_OK, dma_start(&dma, USART2_DR, buffer, sizeof buffer).status);
 
     TEST_ASSERT_EQUAL_HEX32(TX_CR | 0x1u, stream.CR);
+}
+
+void test_start_counts_items_and_not_bytes(void) {
+    static uint16_t samples[100];
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_16BIT;
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL(DMA_OK, dma_start(&dma, ADC1_DR, samples, 100u).status);
+
+    TEST_ASSERT_EQUAL_UINT32(100u, stream.NDTR);                // not 200
+    TEST_ASSERT_EQUAL_HEX32((uint32_t)(uintptr_t)samples, stream.M0AR);
+    TEST_ASSERT_EQUAL_HEX32(ADC1_DR, stream.PAR);
+}
+
+void test_start_with_16_bit_items_and_an_odd_memory_address_is_an_align_error_and_loads_nothing(void) {
+    static uint16_t samples[8];
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_16BIT;
+    init_ok(5u, config);
+    const uint32_t cr_before = stream.CR;
+    uint8_t *odd = (uint8_t *)samples + 1;
+
+    const Dma_Result_t result = dma_start(&dma, ADC1_DR, odd, 4u);
+
+    TEST_ASSERT_EQUAL(DMA_ERR_ALIGN, result.status);
+    TEST_ASSERT_EQUAL(DMA_OP_START, result.operation);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)(uintptr_t)odd, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_HEX32(0u, stream.PAR);
+    TEST_ASSERT_EQUAL_HEX32(0u, stream.M0AR);
+    TEST_ASSERT_EQUAL_HEX32(0u, stream.NDTR);
+    TEST_ASSERT_EQUAL_HEX32(cr_before, stream.CR);              // EN not set
+    TEST_ASSERT_EQUAL_HEX32(0u, controller.HIFCR);              // and no flag cleared
+}
+
+void test_start_with_16_bit_items_and_an_odd_peripheral_address_is_an_align_error(void) {
+    static uint16_t samples[8];
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_16BIT;
+    init_ok(5u, config);
+
+    const Dma_Result_t result = dma_start(&dma, ADC1_DR + 1u, samples, 4u);
+
+    TEST_ASSERT_EQUAL(DMA_ERR_ALIGN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC1_DR + 1u, result.code);
+    TEST_ASSERT_EQUAL_HEX32(0u, stream.NDTR);
+    TEST_ASSERT_BITS(0x1u, 0x0u, stream.CR);
+}
+
+void test_start_with_32_bit_items_wants_both_addresses_on_4_bytes(void) {
+    static uint32_t words[8];
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_32BIT;
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL(DMA_ERR_ALIGN, dma_start(&dma, ADC1_DR, (uint8_t *)words + 2, 4u).status);   // half-word aligned
+    TEST_ASSERT_EQUAL(DMA_ERR_ALIGN, dma_start(&dma, ADC1_DR + 2u, words, 4u).status);
+    TEST_ASSERT_EQUAL(DMA_OK, dma_start(&dma, ADC1_DR, &words[1], 4u).status);
+}
+
+void test_start_with_8_bit_items_takes_any_address(void) {
+    static uint8_t bytes[8];
+    init_ok(5u, rx_config());
+
+    TEST_ASSERT_EQUAL(DMA_OK, dma_start(&dma, USART2_DR + 1u, &bytes[1], 4u).status);
+    TEST_ASSERT_EQUAL_UINT32(4u, stream.NDTR);
+}
+
+void test_start_with_16_bit_items_and_a_zero_count_is_still_a_count_error(void) {
+    static uint16_t samples[8];
+    Dma_Config config = rx_config();
+    config.data_size = DMA_SIZE_16BIT;
+    init_ok(5u, config);
+
+    TEST_ASSERT_EQUAL(DMA_ERR_COUNT, dma_start(&dma, ADC1_DR, samples, 0u).status);
 }
 
 void test_start_takes_the_largest_count(void) {
@@ -607,6 +745,11 @@ int main(void) {
     RUN_TEST(test_init_does_not_start_the_stream_and_leaves_its_addresses_alone);
     RUN_TEST(test_init_fills_the_handle);
     RUN_TEST(test_init_keeps_a_copy_of_the_config_in_the_handle);
+    RUN_TEST(test_init_with_16_bit_items_sets_both_size_fields);
+    RUN_TEST(test_init_with_32_bit_items_sets_both_size_fields);
+    RUN_TEST(test_init_with_8_bit_items_written_out_is_the_same_as_leaving_it_out);
+    RUN_TEST(test_init_with_an_item_size_that_does_not_exist_is_a_config_error_and_writes_nothing);
+    RUN_TEST(test_init_keeps_the_item_size_in_the_handle);
     RUN_TEST(test_init_accepts_every_stream_index);
     RUN_TEST(test_init_ok_result_has_no_detail);
     RUN_TEST(test_init_with_a_null_argument_touches_nothing);
@@ -616,6 +759,12 @@ int main(void) {
     RUN_TEST(test_init_of_a_running_stream_is_busy_and_changes_nothing);
     RUN_TEST(test_start_loads_the_addresses_and_the_count_and_sets_en);
     RUN_TEST(test_start_keeps_the_configuration_of_the_control_register);
+    RUN_TEST(test_start_counts_items_and_not_bytes);
+    RUN_TEST(test_start_with_16_bit_items_and_an_odd_memory_address_is_an_align_error_and_loads_nothing);
+    RUN_TEST(test_start_with_16_bit_items_and_an_odd_peripheral_address_is_an_align_error);
+    RUN_TEST(test_start_with_32_bit_items_wants_both_addresses_on_4_bytes);
+    RUN_TEST(test_start_with_8_bit_items_takes_any_address);
+    RUN_TEST(test_start_with_16_bit_items_and_a_zero_count_is_still_a_count_error);
     RUN_TEST(test_start_takes_the_largest_count);
     RUN_TEST(test_start_clears_all_five_flags_of_a_low_stream_and_only_those);
     RUN_TEST(test_start_clears_the_flags_of_a_high_stream_through_hifcr);
