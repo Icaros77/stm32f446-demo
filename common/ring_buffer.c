@@ -59,3 +59,36 @@ uint32_t ring_buffer_count(const Ring_Buffer *rb) {
 
     return head - tail;
 }
+
+uint32_t ring_buffer_peek(const Ring_Buffer *rb, const uint8_t **out) {
+
+    uint32_t head = atomic_load_explicit(&rb->head, memory_order_acquire);
+    uint32_t tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
+
+    uint32_t available = head - tail;
+
+    if (available == 0u) {
+        return 0u;
+    }
+
+    uint32_t start = tail & rb->mask;
+    uint32_t to_the_end = rb->mask + 1u - start;
+
+    *out = &rb->data[start];
+
+    return available < to_the_end ? available : to_the_end;
+}
+
+bool ring_buffer_consume(Ring_Buffer *rb, uint32_t n) {
+
+    uint32_t head = atomic_load_explicit(&rb->head, memory_order_acquire);
+    uint32_t tail = atomic_load_explicit(&rb->tail, memory_order_relaxed);
+
+    if (n > head - tail) {
+        return false;
+    }
+
+    atomic_store_explicit(&rb->tail, tail + n, memory_order_release);
+
+    return true;
+}

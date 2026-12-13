@@ -1,9 +1,5 @@
 #include "serial.h"
-
-#define RESULT_OK(op) ((Serial_Result_t){ .operation = (op) })
-#define RESULT_FAILED(op, failed_status, detail) ((Serial_Result_t){ \
-    .status = (failed_status), .operation = (op), .code = (uint32_t)(detail), .line = __LINE__ \
-})
+#include "serial_internal.h"
 
 Serial_Result_t serial_init(
     Serial_t *serial,
@@ -24,11 +20,13 @@ Serial_Result_t serial_init(
     }
 
     serial->uart = uart;
+    serial->mode = SERIAL_MODE_INTERRUPT;
     serial->stats.dropped = 0u;
     serial->stats.overruns = 0u;
     serial->stats.framing = 0u;
     serial->stats.noise = 0u;
     serial->stats.parity = 0u;
+    serial->stats.dma_errors = 0u;
 
     uart_irq_enable(uart, UART_IRQ_RXNE);
 
@@ -111,6 +109,11 @@ static void tx_service(Serial_t *serial, const uint32_t flags) {
 
 void serial_irq(Serial_t *serial) {
 
+    if (serial->mode == SERIAL_MODE_DMA) {
+        serial_dma_uart_irq(serial);
+        return;
+    }
+
     const uint32_t flags = uart_flags(serial->uart);
     rx_service(serial, flags);
     tx_service(serial, flags);
@@ -120,6 +123,10 @@ size_t serial_read(Serial_t *serial, uint8_t *buf, const size_t len) {
 
     if (serial == nullptr || buf == nullptr) {
         return 0u;
+    }
+
+    if (serial->mode == SERIAL_MODE_DMA) {
+        return serial_dma_read(serial, buf, len);
     }
 
     size_t n = 0u;
@@ -135,6 +142,10 @@ size_t serial_write(Serial_t *serial, const uint8_t *data, const size_t len) {
 
     if (serial == nullptr || data == nullptr) {
         return 0u;
+    }
+
+    if (serial->mode == SERIAL_MODE_DMA) {
+        return serial_dma_write(serial, data, len);
     }
 
     size_t n = 0u;
@@ -158,6 +169,7 @@ Serial_Stats_t serial_stats(const Serial_t *serial) {
         .framing = serial->stats.framing,
         .noise = serial->stats.noise,
         .parity = serial->stats.parity,
+        .dma_errors = serial->stats.dma_errors,
     };
 }
 
@@ -167,7 +179,7 @@ Serial_Result_t serial_flush(Serial_t *serial, const uint32_t countdown) {
         return RESULT_FAILED(SERIAL_OP_FLUSH, SERIAL_ERR_NULL, 0u);
     }
 
-    // the interrupt drains the ring and clears TXEIE once the last byte went to DR ...
+    // the interrupt (or, in DMA mode, the end of the last transfer) empties the ring ...
     uint32_t remaining = countdown;
 
     while (ring_buffer_count(&serial->tx) != 0) {
@@ -176,7 +188,7 @@ Serial_Result_t serial_flush(Serial_t *serial, const uint32_t countdown) {
         }
     }
 
-    // ... and that last byte is on the wire once TC is set
+    // ... and the last byte is on the wire once the UART's TC is set
     auto const uart_result = uart_wait_tx_complete(serial->uart, countdown);
 
     if (uart_result.status != UART_OK) {

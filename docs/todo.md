@@ -25,14 +25,14 @@ The logging layer is postponed on purpose.
 - [x] **DMA driver** (`drivers/dma`): one stream, host-tested (42 tests), the clock enable.
 - [x] `board_dma1`: the eight streams of DMA1 with a claim per stream, the clock and the
       NVIC line (11 tests).
-- [ ] **DMA for the UART.** Done: the `uart` hooks (`uart_dma_enable` / `_disable` for DMAR and
-      DMAT, EIE tied to RX, `uart_data_address`), the `uart_dma` driver that pairs a UART with
-      its streams (start and stop in the right order, config checks, `rx_head`), and
-      `board_usart2_dma_init` (stream 5 is RX and stream 6 is TX, channel 4; the table is from
-      memory, check it against RM0390). Left: the DMA data path in `serial`: RX filled by DMA
-      and read through `uart_dma_rx_head`, TX from the ring in contiguous pieces, overrun
-      detection with the half and full transfer interrupts, and the error interrupt feeding
-      `Serial_Stats_t`; the IDLE flag and interrupt, if anything ends up using them.
+- [ ] **DMA for the UART.** Done and host-tested: the `uart` hooks (`uart_dma_enable` /
+      `_disable`, EIE tied to RX, `uart_data_address`), the `uart_dma` driver that pairs a UART
+      with its streams, `board_usart2_dma_init` (stream 5 is RX and stream 6 is TX, channel 4;
+      the table is from memory, check it against RM0390) and the DMA mode of `serial`
+      (`serial_init_dma`: the stream's circular buffer is the receive ring, lap counting with
+      the half and full transfer interrupts, TX in contiguous pieces of the ring). Left: wire it
+      into `main.c` (the two stream handlers) and prove it with the loop test over the Pi 5;
+      the IDLE flag and interrupt, if anything ends up using them.
 - [ ] DMA for the SPI display, when there is one.
 - [ ] **Logging layer.** Fill the `source` field of the result structs, replace the blink codes
       where a sink exists, sinks as a vtable with one target per sink driver. Needs one central
@@ -62,6 +62,11 @@ The logging layer is postponed on purpose.
       bootloader option (the USER button is a stopgap).
 - [ ] **ADC:** single and scan conversion, DMA, the internal temperature and reference channels,
       and a note on its accuracy. First use: a potentiometer or a battery voltage divider.
+      Two things it forces on the DMA work: a data-size field in `Dma_Config` (the driver only
+      does 8-bit transfers, the ADC needs 16-bit), and extracting `dma_ring` from
+      `serial_dma` (the circular buffer a stream fills: lap counting, produced count, overrun
+      detection), so the UART's DMA mode and the ADC scan sit on the same tested code. Not
+      before the ADC exists: with one user the shape is a guess. [suggested]
 - [ ] **Timer features beyond PWM:** input capture (measure a pulse or a frequency), quadrature
       encoder mode, one-pulse mode. [suggested]
 - [ ] **DC motor** on its own timer (TIM3 or TIM4), with an H-bridge driver and direction.

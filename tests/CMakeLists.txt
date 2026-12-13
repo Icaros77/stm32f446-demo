@@ -74,10 +74,10 @@ add_unity_test(board
 )
 
 add_unity_test(app
-        SOURCES ${FW}/app/app.c ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c
+        SOURCES ${FW}/app/app.c ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c
         ${FW}/drivers/mpu6050/mpu6050.c ${FW}/drivers/pwm/pwm.c ${FW}/drivers/servo/servo.c
         ${FW}/common/ring_buffer.c ${FW}/common/common.c
-        INCLUDES ${FW}/app/include ${FW}/common/include ${FW}/serial/include ${FW}/drivers/uart/include
+        INCLUDES ${FW}/app/include ${FW}/common/include ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include
         ${FW}/drivers/i2c/include ${FW}/drivers/mpu6050/include ${FW}/drivers/pwm/include ${FW}/drivers/servo/include
         WRAPS i2c_read_regs i2c_write_reg
 )
@@ -107,19 +107,27 @@ add_unity_test(uart
 )
 
 add_unity_test(serial
-        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
         WRAPS uart_irq_disable
 )
 
+# serial's DMA mode runs the real uart_dma, uart and dma drivers on fake registers; uart_dma_tx_start and
+# ring_buffer_peek are wrapped to see which piece was handed to the stream and to play the writer in a race
+add_unity_test(serial_dma
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS uart_dma_tx_start ring_buffer_peek uart_dma_rx_head
+)
+
 add_unity_test(serial_rx
-        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
 )
 
 add_unity_test(serial_tx
-        SOURCES ${FW}/serial/serial.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
 )
 
 add_unity_test(rcc_clocks

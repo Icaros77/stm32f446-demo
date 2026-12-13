@@ -285,6 +285,147 @@ void test_20000_pseudo_random_pushes_and_pops_match_a_simple_model(void) {
     }
 }
 
+/* ---- peek and consume: reading a run without copying it ---- */
+
+// puts `n` bytes in (values 1, 2, 3, ...) and takes `taken` of them out again
+static void fill_and_take(const uint32_t n, const uint32_t taken) {
+    for (uint32_t i = 0u; i < n; i++) {
+        TEST_ASSERT_TRUE(ring_buffer_push(&rb, (uint8_t)(i + 1u)));
+    }
+    for (uint32_t i = 0u; i < taken; i++) {
+        uint8_t discard;
+        TEST_ASSERT_TRUE(ring_buffer_pop(&rb, &discard));
+    }
+}
+
+void test_peek_of_an_empty_ring_is_zero_and_leaves_the_pointer_alone(void) {
+    init_small();
+    const uint8_t *run = (const uint8_t *)0x1234;
+
+    TEST_ASSERT_EQUAL_UINT32(0u, ring_buffer_peek(&rb, &run));
+    TEST_ASSERT_EQUAL_PTR((const uint8_t *)0x1234, run);
+}
+
+void test_peek_points_at_the_oldest_byte_and_gives_everything_when_nothing_wraps(void) {
+    init_small();
+    fill_and_take(5u, 0u);
+    const uint8_t *run = nullptr;
+
+    TEST_ASSERT_EQUAL_UINT32(5u, ring_buffer_peek(&rb, &run));
+    TEST_ASSERT_EQUAL_PTR(&storage[0], run);
+    TEST_ASSERT_EQUAL_UINT8(1u, run[0]);
+    TEST_ASSERT_EQUAL_UINT8(5u, run[4]);
+}
+
+void test_peek_does_not_take_anything(void) {
+    init_small();
+    fill_and_take(3u, 0u);
+    const uint8_t *run = nullptr;
+
+    (void)ring_buffer_peek(&rb, &run);
+    (void)ring_buffer_peek(&rb, &run);
+
+    TEST_ASSERT_EQUAL_UINT32(3u, ring_buffer_count(&rb));
+}
+
+void test_peek_stops_at_the_end_of_the_storage_when_the_data_wraps(void) {
+    init_small();
+    fill_and_take(6u, 6u);          // the next byte goes in at slot 6
+    fill_and_take(5u, 0u);          // slots 6, 7, then 0, 1, 2
+    const uint8_t *run = nullptr;
+
+    TEST_ASSERT_EQUAL_UINT32(2u, ring_buffer_peek(&rb, &run));          // slots 6 and 7 only
+    TEST_ASSERT_EQUAL_PTR(&storage[6], run);
+    TEST_ASSERT_EQUAL_UINT32(5u, ring_buffer_count(&rb));
+}
+
+void test_peek_of_a_full_ring_that_starts_at_slot_zero_gives_all_of_it(void) {
+    init_small();
+    fill_and_take(SMALL, 0u);
+    const uint8_t *run = nullptr;
+
+    TEST_ASSERT_EQUAL_UINT32(SMALL, ring_buffer_peek(&rb, &run));
+}
+
+void test_consume_drops_the_oldest_bytes_and_the_next_peek_starts_after_them(void) {
+    init_small();
+    fill_and_take(5u, 0u);
+    const uint8_t *run = nullptr;
+
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, 2u));
+
+    TEST_ASSERT_EQUAL_UINT32(3u, ring_buffer_count(&rb));
+    TEST_ASSERT_EQUAL_UINT32(3u, ring_buffer_peek(&rb, &run));
+    TEST_ASSERT_EQUAL_UINT8(3u, run[0]);
+}
+
+void test_consume_of_more_than_there_is_is_refused_and_drops_nothing(void) {
+    init_small();
+    fill_and_take(3u, 0u);
+
+    TEST_ASSERT_FALSE(ring_buffer_consume(&rb, 4u));
+
+    TEST_ASSERT_EQUAL_UINT32(3u, ring_buffer_count(&rb));
+}
+
+void test_consume_of_exactly_everything_empties_the_ring(void) {
+    init_small();
+    fill_and_take(SMALL, 0u);
+
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, SMALL));
+
+    TEST_ASSERT_EQUAL_UINT32(0u, ring_buffer_count(&rb));
+}
+
+void test_consume_of_zero_changes_nothing(void) {
+    init_small();
+    fill_and_take(3u, 0u);
+
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, 0u));
+
+    TEST_ASSERT_EQUAL_UINT32(3u, ring_buffer_count(&rb));
+}
+
+void test_peek_and_consume_walk_a_wrapped_ring_in_two_pieces(void) {
+    init_small();
+    fill_and_take(6u, 6u);
+    fill_and_take(5u, 0u);          // 1..5 in slots 6, 7, 0, 1, 2
+    const uint8_t *run = nullptr;
+
+    uint32_t first = ring_buffer_peek(&rb, &run);
+    TEST_ASSERT_EQUAL_UINT32(2u, first);
+    TEST_ASSERT_EQUAL_UINT8(1u, run[0]);
+    TEST_ASSERT_EQUAL_UINT8(2u, run[1]);
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, first));
+
+    uint32_t second = ring_buffer_peek(&rb, &run);
+    TEST_ASSERT_EQUAL_UINT32(3u, second);
+    TEST_ASSERT_EQUAL_PTR(&storage[0], run);
+    TEST_ASSERT_EQUAL_UINT8(3u, run[0]);
+    TEST_ASSERT_EQUAL_UINT8(5u, run[2]);
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, second));
+
+    TEST_ASSERT_EQUAL_UINT32(0u, ring_buffer_count(&rb));
+}
+
+void test_peek_after_the_counters_pass_2_to_the_32_still_finds_the_right_slot(void) {
+    init_small();
+    atomic_store(&rb.head, 0xFFFFFFFEu);            // free-running counters, about to wrap
+    atomic_store(&rb.tail, 0xFFFFFFFEu);
+    for (uint8_t i = 1u; i <= 4u; i++) {
+        TEST_ASSERT_TRUE(ring_buffer_push(&rb, i));
+    }
+    const uint8_t *run = nullptr;
+
+    // 0xFFFFFFFE & 7 = 6: slots 6 and 7, then 0 and 1 after the counters wrap
+    TEST_ASSERT_EQUAL_UINT32(2u, ring_buffer_peek(&rb, &run));
+    TEST_ASSERT_EQUAL_PTR(&storage[6], run);
+    TEST_ASSERT_TRUE(ring_buffer_consume(&rb, 2u));
+    TEST_ASSERT_EQUAL_UINT32(2u, ring_buffer_peek(&rb, &run));
+    TEST_ASSERT_EQUAL_PTR(&storage[0], run);
+    TEST_ASSERT_EQUAL_UINT8(3u, run[0]);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -312,6 +453,18 @@ int main(void) {
     RUN_TEST(test_an_empty_buffer_with_the_counters_at_the_maximum_is_empty);
 
     RUN_TEST(test_20000_pseudo_random_pushes_and_pops_match_a_simple_model);
+
+    RUN_TEST(test_peek_of_an_empty_ring_is_zero_and_leaves_the_pointer_alone);
+    RUN_TEST(test_peek_points_at_the_oldest_byte_and_gives_everything_when_nothing_wraps);
+    RUN_TEST(test_peek_does_not_take_anything);
+    RUN_TEST(test_peek_stops_at_the_end_of_the_storage_when_the_data_wraps);
+    RUN_TEST(test_peek_of_a_full_ring_that_starts_at_slot_zero_gives_all_of_it);
+    RUN_TEST(test_consume_drops_the_oldest_bytes_and_the_next_peek_starts_after_them);
+    RUN_TEST(test_consume_of_more_than_there_is_is_refused_and_drops_nothing);
+    RUN_TEST(test_consume_of_exactly_everything_empties_the_ring);
+    RUN_TEST(test_consume_of_zero_changes_nothing);
+    RUN_TEST(test_peek_and_consume_walk_a_wrapped_ring_in_two_pieces);
+    RUN_TEST(test_peek_after_the_counters_pass_2_to_the_32_still_finds_the_right_slot);
 
     return UNITY_END();
 }
