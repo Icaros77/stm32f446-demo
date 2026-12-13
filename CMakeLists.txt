@@ -24,6 +24,7 @@ add_subdirectory(drivers/regs)
 add_subdirectory(drivers/flash)
 add_subdirectory(drivers/rcc)
 add_subdirectory(drivers/systick)
+add_subdirectory(drivers/dma)
 add_subdirectory(drivers/pwm)
 add_subdirectory(drivers/gpio)
 add_subdirectory(drivers/uart)
@@ -38,7 +39,7 @@ add_subdirectory(app)
 add_subdirectory(boot)
 
 add_executable(firmware startup.c main.c app_image_header.c)
-target_link_libraries(firmware PRIVATE mcu logger common fault board flash pwm gpio rcc systick uart serial i2c mpu6050 servo app boot)
+target_link_libraries(firmware PRIVATE mcu logger common fault board dma flash pwm gpio rcc systick uart serial i2c mpu6050 servo app boot)
 
 target_link_options(firmware PRIVATE
         -T${CMAKE_CURRENT_SOURCE_DIR}/f446.ld

@@ -32,7 +32,7 @@ virtual COM port (`/dev/ttyACM0`), so the upload tool needs only a USB cable.
               |
             board  (wiring: pins, clocks, which peripheral)
               |
-           drivers (rcc gpio uart i2c pwm systick flash fault mpu6050 servo)
+           drivers (rcc gpio uart dma i2c pwm systick flash fault mpu6050 servo)
               |
            regs / CMSIS headers
 
@@ -47,8 +47,11 @@ Each layer talks only to the one below it.
 - **board** is the wiring: which pin, which alternate function, which clock, which peripheral
   instance. It is split into one `.c` and one header per feature (`board_usart2`,
   `board_i2c1`, `board_pwm`, ...) so a binary links only what it starts. The bootloader
-  never links the I2C or PWM wiring. Board owns no state for the peripherals: the caller
-  passes in the handle to fill.
+  never links the I2C or PWM wiring. Board owns no peripheral state: the caller passes in the
+  handle to fill. The one thing it remembers is a claim flag for each peripheral with a fixed
+  role (USART2, I2C1, TIM2) and for each DMA1 stream, so a second init answers
+  `BOARD_ERR_TAKEN` and cannot create a second handle on the same registers. A stream belongs to
+  whoever takes it first, which is how two peripherals are stopped from sharing one.
 - **serial** is a byte stream on top of one `Uart_t`: a receive ring, a transmit ring, the
   error counters and the interrupt service routine. It knows no registers (that is `uart`),
   no pins (that is `board`) and no meaning of the bytes (that is the protocol).

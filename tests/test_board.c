@@ -7,6 +7,7 @@
 #include "stm32f4xx.h"
 #include "board_button.h"
 #include "board_clock.h"
+#include "board_dma1.h"
 #include "board_fail.h"
 #include "board_i2c1.h"
 #include "board_led.h"
@@ -25,10 +26,10 @@
 // over the Pi 5 is what proves that.
 
 typedef enum {
-    EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2,
+    EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2, EV_RCC_DMA1,
     EV_MCO1, EV_CLOCK_INIT, EV_SYSTICK_INIT,
     EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
-    EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT,
+    EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT,
     EV_NVIC_ENABLE,
 } EV;
 
@@ -62,9 +63,11 @@ static SYSTICK_STATUS systick_result;
 static Uart_Result_t uart_result;
 static I2C_STATUS i2c_result;
 static PWM_STATUS pwm_result;
+static Dma_Result_t dma_result;
 static bool pin_is_low;
 static RCC_Config seen_rcc_config;
 static const void *seen_out;
+static const void *seen_controller;
 static const void *seen_config;
 static uint8_t seen_channel;
 
@@ -77,6 +80,7 @@ void __wrap_rcc_enable_gpioc(RCC_TypeDef *rcc) { record(EV_RCC_GPIOC, rcc, 0u, 0
 void __wrap_rcc_enable_usart2(RCC_TypeDef *rcc) { record(EV_RCC_USART2, rcc, 0u, 0u); }
 void __wrap_rcc_enable_i2c1(RCC_TypeDef *rcc) { record(EV_RCC_I2C1, rcc, 0u, 0u); }
 void __wrap_rcc_enable_tim2(RCC_TypeDef *rcc) { record(EV_RCC_TIM2, rcc, 0u, 0u); }
+void __wrap_rcc_enable_dma1(RCC_TypeDef *rcc) { record(EV_RCC_DMA1, rcc, 0u, 0u); }
 
 void __wrap_rcc_mco1_enable(RCC_TypeDef *rcc, const RCC_MCO1_SOURCE source, const RCC_MCO1_PRESCALER psc) {
     record(EV_MCO1, rcc, (uint32_t)source, (uint32_t)psc);
@@ -140,6 +144,16 @@ PWM_STATUS __wrap_pwm_init(Pwm_t *out, TIM_TypeDef *timer, const uint8_t channel
     return pwm_result;
 }
 
+Dma_Result_t __wrap_dma_init(
+    Dma_t *out, DMA_TypeDef *controller, DMA_Stream_TypeDef *stream, const uint8_t index, const Dma_Config *config
+) {
+    record(EV_DMA_INIT, stream, index, config->irq);
+    seen_out = out;
+    seen_controller = controller;
+    seen_config = config;
+    return dma_result;
+}
+
 void NVIC_EnableIRQ(const IRQn_Type irq) { record(EV_NVIC_ENABLE, nullptr, (uint32_t)irq, 0u); }
 void NVIC_DisableIRQ(const IRQn_Type irq) { (void)irq; }
 void NVIC_ClearPendingIRQ(const IRQn_Type irq) { (void)irq; }
@@ -154,6 +168,8 @@ void setUp(void) {
     uart_result = (Uart_Result_t){.status = UART_OK};
     i2c_result = I2C_OK;
     pwm_result = PWM_OK;
+    dma_result = (Dma_Result_t){.status = DMA_OK};
+    seen_controller = nullptr;
     pin_is_low = false;
     seen_out = nullptr;
     seen_config = nullptr;
@@ -162,7 +178,15 @@ void setUp(void) {
     clocks = (RCC_Clocks){.sysclk_hz = 180000000u, .hclk_hz = 180000000u, .apb1_hz = 45000000u, .apb2_hz = 90000000u};
 }
 
-void tearDown(void) {}
+// The peripherals are given away once, so each test hands them back for the next one.
+void tearDown(void) {
+    board_usart2_release();
+    board_i2c1_release();
+    board_pwm_release();
+    for (uint8_t stream = 0u; stream < 8u; stream++) {
+        board_dma1_stream_release(stream);
+    }
+}
 
 /* ---- clock ---- */
 
@@ -414,6 +438,325 @@ void test_mco1_is_the_pll_divided_by_5_on_pa8(void) {
     expect(3, EV_GPIO_SPEED, GPIOA, 8u, GPIO_SPEED_HIGH);
 }
 
+/* ---- a peripheral is given away once ---- */
+
+#define HANDLE_SENTINEL 0xA5u
+
+void test_usart2_second_init_is_taken_and_touches_nothing(void) {
+    Uart_t first;
+    Uart_t second;
+    memset(&second, HANDLE_SENTINEL, sizeof second);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&first, &clocks, 115200u).status);
+    const size_t calls_after_first = count;
+
+    const Board_Result_t result = board_usart2_init(&second, &clocks, 115200u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_USART2, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)calls_after_first, (uint32_t)count);
+    TEST_ASSERT_EQUAL_UINT8(HANDLE_SENTINEL, ((const uint8_t *)&second)[0]);
+}
+
+void test_usart2_can_be_taken_again_after_release(void) {
+    Uart_t uart;
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+
+    board_usart2_release();
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+}
+
+void test_usart2_failed_init_gives_the_claim_back(void) {
+    Uart_t uart;
+    uart_result = (Uart_Result_t){.status = UART_ERR_BRR};
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, board_usart2_init(&uart, &clocks, 115200u).status);
+
+    uart_result = (Uart_Result_t){.status = UART_OK};
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+}
+
+void test_usart2_bad_arguments_do_not_take_the_claim(void) {
+    Uart_t uart;
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, board_usart2_init(nullptr, &clocks, 115200u).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_USART2, board_usart2_init(&uart, nullptr, 115200u).status);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+}
+
+void test_i2c1_second_init_is_taken_and_touches_nothing(void) {
+    I2c_t first;
+    I2c_t second;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+    memset(&second, HANDLE_SENTINEL, sizeof second);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&first, &clocks, &config).status);
+    const size_t calls_after_first = count;
+
+    const Board_Result_t result = board_i2c1_init(&second, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_I2C1, result.code);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)calls_after_first, (uint32_t)count);
+    TEST_ASSERT_EQUAL_UINT8(HANDLE_SENTINEL, ((const uint8_t *)&second)[0]);
+}
+
+void test_i2c1_can_be_taken_again_after_release(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &config).status);
+
+    board_i2c1_release();
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &config).status);
+}
+
+void test_i2c1_failed_init_gives_the_claim_back(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+    i2c_result = I2C_ERR_CONFIG;
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, board_i2c1_init(&bus, &clocks, &config).status);
+
+    i2c_result = I2C_OK;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &config).status);
+}
+
+void test_i2c1_bad_arguments_do_not_take_the_claim(void) {
+    I2c_t bus;
+    const I2C_Config config = I2C1_CONFIG_400Kz_FAST_MODE;
+    TEST_ASSERT_EQUAL(BOARD_ERR_I2C1, board_i2c1_init(nullptr, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &config).status);
+}
+
+void test_pwm_second_init_is_taken_and_touches_nothing(void) {
+    Pwm_t first;
+    Pwm_t second;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    memset(&second, HANDLE_SENTINEL, sizeof second);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&first, &clocks, &config).status);
+    const size_t calls_after_first = count;
+
+    const Board_Result_t result = board_pwm_init(&second, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_TIM2, result.code);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)calls_after_first, (uint32_t)count);
+    TEST_ASSERT_EQUAL_UINT8(HANDLE_SENTINEL, ((const uint8_t *)&second)[0]);
+}
+
+void test_pwm_can_be_taken_again_after_release(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &config).status);
+
+    board_pwm_release();
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &config).status);
+}
+
+void test_pwm_failed_init_gives_the_claim_back(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    pwm_result = PWM_ERR_NULL;
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(&pwm, &clocks, &config).status);
+
+    pwm_result = PWM_OK;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &config).status);
+}
+
+void test_pwm_a_clock_with_no_timer_clock_does_not_take_the_claim(void) {
+    Pwm_t pwm;
+    const PWM_Config config = PWM_CONFIG_SERVO_50_HZ;
+    clocks.hclk_hz = 0u;
+    TEST_ASSERT_EQUAL(BOARD_ERR_PWM, board_pwm_init(&pwm, &clocks, &config).status);
+
+    clocks.hclk_hz = 180000000u;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &config).status);
+}
+
+void test_the_peripherals_are_taken_independently(void) {
+    Uart_t uart;
+    I2c_t bus;
+    Pwm_t pwm;
+    const I2C_Config i2c_config = I2C1_CONFIG_400Kz_FAST_MODE;
+    const PWM_Config pwm_config = PWM_CONFIG_SERVO_50_HZ;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_usart2_init(&uart, &clocks, 115200u).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_i2c1_init(&bus, &clocks, &i2c_config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_pwm_init(&pwm, &clocks, &pwm_config).status);
+}
+
+/* ---- dma1 streams ---- */
+
+// Where each stream of DMA1 is and which NVIC line it has, from the reference manual: the streams
+// are 0x18 apart from DMA1 + 0x10, the lines are 11..17 and then 47 for stream 7.
+static const uintptr_t dma1_stream_address[8] = {
+    0x40026010u, 0x40026028u, 0x40026040u, 0x40026058u, 0x40026070u, 0x40026088u, 0x400260A0u, 0x400260B8u,
+};
+static const uint32_t dma1_stream_irq[8] = {11u, 12u, 13u, 14u, 15u, 16u, 17u, 47u};
+
+#define DMA1_ADDRESS 0x40026000u
+#define TAKEN_STREAM_5 0x15u        // BOARD_DMA1_STREAM0 is 0x10
+
+static Dma_Config dma_config(const uint32_t irq) {
+    return (Dma_Config){
+        .channel = 4u,
+        .direction = DMA_DIR_PERIPHERAL_TO_MEMORY,
+        .circular = true,
+        .priority = DMA_PRIORITY_HIGH,
+        .irq = irq,
+    };
+}
+
+void test_dma1_stream_init_enables_the_clock_then_configures_the_stream_then_the_nvic_line(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(3u, (uint32_t)count);
+    expect(0, EV_RCC_DMA1, RCC, 0u, 0u);
+    expect(1, EV_DMA_INIT, (const void *)0x40026088u, 5u, DMA_IRQ_TRANSFER_COMPLETE);
+    expect(2, EV_NVIC_ENABLE, nullptr, 16u, 0u);
+    TEST_ASSERT_EQUAL_UINT(DMA1_ADDRESS, (uintptr_t)seen_controller);
+    TEST_ASSERT_EQUAL_PTR(&dma, seen_out);
+    TEST_ASSERT_EQUAL_PTR(&config, seen_config);
+}
+
+void test_dma1_stream_init_maps_every_stream_to_its_registers_and_its_nvic_line(void) {
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    for (uint8_t stream = 0u; stream < 8u; stream++) {
+        Dma_t dma;
+        count = 0u;
+
+        TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, stream, &config).status);
+
+        expect(1, EV_DMA_INIT, (const void *)dma1_stream_address[stream], stream, DMA_IRQ_TRANSFER_COMPLETE);
+        expect(2, EV_NVIC_ENABLE, nullptr, dma1_stream_irq[stream], 0u);
+    }
+}
+
+void test_dma1_stream_init_without_interrupts_leaves_the_nvic_line_alone(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(0u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(2u, (uint32_t)count);
+    TEST_ASSERT_EQUAL_INT(EV_DMA_INIT, calls[1].kind);
+}
+
+void test_dma1_stream_init_failure_carries_the_dma_status_and_leaves_the_nvic_line_alone(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    dma_result = (Dma_Result_t){.status = DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_dma1_stream_init(&dma, 5u, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(DMA_ERR_CONFIG, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_INT(EV_DMA_INIT, calls[count - 1u].kind);
+}
+
+void test_dma1_stream_init_failure_gives_the_stream_back(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    dma_result = (Dma_Result_t){.status = DMA_ERR_BUSY};
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma1_stream_init(&dma, 5u, &config).status);
+
+    dma_result = (Dma_Result_t){.status = DMA_OK};
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+}
+
+void test_dma1_second_init_of_a_stream_is_taken_and_touches_nothing(void) {
+    Dma_t first;
+    Dma_t second;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    memset(&second, HANDLE_SENTINEL, sizeof second);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&first, 5u, &config).status);
+    const size_t calls_after_first = count;
+
+    const Board_Result_t result = board_dma1_stream_init(&second, 5u, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(TAKEN_STREAM_5, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)calls_after_first, (uint32_t)count);
+    TEST_ASSERT_EQUAL_UINT8(HANDLE_SENTINEL, ((const uint8_t *)&second)[0]);
+}
+
+void test_dma1_streams_are_taken_independently(void) {
+    Dma_t rx;
+    Dma_t tx;
+    Dma_t again;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&rx, 5u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&tx, 6u, &config).status);
+
+    const Board_Result_t taken_5 = board_dma1_stream_init(&again, 5u, &config);
+    const Board_Result_t taken_6 = board_dma1_stream_init(&again, 6u, &config);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, taken_5.status);
+    TEST_ASSERT_EQUAL_UINT32(0x15u, taken_5.code);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, taken_6.status);
+    TEST_ASSERT_EQUAL_UINT32(0x16u, taken_6.code);
+}
+
+void test_dma1_stream_can_be_taken_again_after_release(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+
+    board_dma1_stream_release(5u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+}
+
+void test_dma1_release_of_one_stream_leaves_the_others_taken(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 2u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 3u, &config).status);
+
+    board_dma1_stream_release(2u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma1_stream_init(&dma, 3u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 2u, &config).status);
+}
+
+void test_dma1_stream_init_with_bad_arguments_touches_nothing_and_takes_nothing(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    const Board_Result_t no_out = board_dma1_stream_init(nullptr, 5u, &config);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, no_out.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, no_out.code);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma1_stream_init(&dma, 5u, nullptr).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma1_stream_init(&dma, 8u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma1_stream_init(&dma, 255u, &config).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+}
+
+void test_dma1_release_of_a_stream_out_of_range_changes_nothing(void) {
+    Dma_t dma;
+    const Dma_Config config = dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 0u, &config).status);
+
+    board_dma1_stream_release(8u);
+    board_dma1_stream_release(255u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma1_stream_init(&dma, 0u, &config).status);
+}
+
 /* ---- fail ---- */
 
 void test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5(void) {
@@ -458,6 +801,30 @@ int main(void) {
     RUN_TEST(test_pwm_init_with_a_clock_that_gives_no_timer_clock_touches_nothing);
     RUN_TEST(test_pwm_init_with_null_arguments_touches_nothing);
     RUN_TEST(test_mco1_is_the_pll_divided_by_5_on_pa8);
+    RUN_TEST(test_usart2_second_init_is_taken_and_touches_nothing);
+    RUN_TEST(test_usart2_can_be_taken_again_after_release);
+    RUN_TEST(test_usart2_failed_init_gives_the_claim_back);
+    RUN_TEST(test_usart2_bad_arguments_do_not_take_the_claim);
+    RUN_TEST(test_i2c1_second_init_is_taken_and_touches_nothing);
+    RUN_TEST(test_i2c1_can_be_taken_again_after_release);
+    RUN_TEST(test_i2c1_failed_init_gives_the_claim_back);
+    RUN_TEST(test_i2c1_bad_arguments_do_not_take_the_claim);
+    RUN_TEST(test_pwm_second_init_is_taken_and_touches_nothing);
+    RUN_TEST(test_pwm_can_be_taken_again_after_release);
+    RUN_TEST(test_pwm_failed_init_gives_the_claim_back);
+    RUN_TEST(test_pwm_a_clock_with_no_timer_clock_does_not_take_the_claim);
+    RUN_TEST(test_the_peripherals_are_taken_independently);
+    RUN_TEST(test_dma1_stream_init_enables_the_clock_then_configures_the_stream_then_the_nvic_line);
+    RUN_TEST(test_dma1_stream_init_maps_every_stream_to_its_registers_and_its_nvic_line);
+    RUN_TEST(test_dma1_stream_init_without_interrupts_leaves_the_nvic_line_alone);
+    RUN_TEST(test_dma1_stream_init_failure_carries_the_dma_status_and_leaves_the_nvic_line_alone);
+    RUN_TEST(test_dma1_stream_init_failure_gives_the_stream_back);
+    RUN_TEST(test_dma1_second_init_of_a_stream_is_taken_and_touches_nothing);
+    RUN_TEST(test_dma1_streams_are_taken_independently);
+    RUN_TEST(test_dma1_stream_can_be_taken_again_after_release);
+    RUN_TEST(test_dma1_release_of_one_stream_leaves_the_others_taken);
+    RUN_TEST(test_dma1_stream_init_with_bad_arguments_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_dma1_release_of_a_stream_out_of_range_changes_nothing);
     RUN_TEST(test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5);
     return UNITY_END();
 }

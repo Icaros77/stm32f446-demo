@@ -6,8 +6,9 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 enable_testing()
 
 add_library(host_flags INTERFACE)
-target_compile_options(host_flags INTERFACE -Wall -Wextra -Wshadow -Wswitch-enum -Wconversion -g -fsanitize=address,undefined)
-target_link_options(host_flags INTERFACE -fsanitize=address,undefined)
+# undefined behaviour stops the test (the default is to print and go on, which no test notices)
+target_compile_options(host_flags INTERFACE -Wall -Wextra -Wshadow -Wswitch-enum -Wconversion -g -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+target_link_options(host_flags INTERFACE -fsanitize=address,undefined -fno-sanitize-recover=undefined)
 
 set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
@@ -65,10 +66,11 @@ add_unity_test(gpio
 )
 
 add_unity_test(board
-        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
         INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
         ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
-        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init
+        ${FW}/drivers/dma/include
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1
 )
 
 add_unity_test(app
@@ -141,6 +143,13 @@ add_unity_test(i2c_timing
 add_unity_test(i2c_master
         SOURCES ${FW}/drivers/i2c/i2c.c
         INCLUDES ${FW}/drivers/i2c/include ${FW}/common/include
+        WRAPS common_wait_for
+)
+
+# dma_stop waits for EN to read 0: common_wait_for is replaced by a scripted fake (see the test)
+add_unity_test(dma
+        SOURCES ${FW}/drivers/dma/dma.c
+        INCLUDES ${FW}/drivers/dma/include ${FW}/common/include
         WRAPS common_wait_for
 )
 

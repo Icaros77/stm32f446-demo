@@ -4,8 +4,6 @@
 
 #include "rcc.h"
 
-#include <stddef.h>
-
 #include "common.h"
 
 void rcc_enable_gpioa(RCC_TypeDef *rcc) {
@@ -299,4 +297,8 @@ RCC_INIT_STATUS_CODE rcc_clock_init(
 
 void rcc_enable_tim2(RCC_TypeDef *rcc) {
     rcc->APB1ENR |= RCC_APB1ENR_TIM2EN;
+}
+
+void rcc_enable_dma1(RCC_TypeDef *rcc) {
+    rcc->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
 }
