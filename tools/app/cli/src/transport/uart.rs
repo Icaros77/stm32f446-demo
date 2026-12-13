@@ -1,19 +1,15 @@
-use std::time::Duration;
 use crate::peripherals::{Peripheral, Uart};
 use crate::transport::{Transport, TransportError};
+use std::time::Duration;
 
 pub(crate) struct TransportUart {
-    uart: Uart
+    uart: Uart,
 }
 
 impl TransportUart {
-    
     pub fn new(uart: Uart) -> TransportUart {
-        TransportUart {
-            uart
-        }
+        TransportUart { uart }
     }
-    
 }
 
 impl Transport for TransportUart {

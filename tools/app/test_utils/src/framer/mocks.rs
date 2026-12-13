@@ -8,14 +8,13 @@
 //! The trait is in the `contracts` crate. Nothing in here asserts.
 
 use contracts::contract::{
-    ReplyStatus, COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE, REPLY_BYTE,
-    TOTAL_SIZE,
+    COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE, REPLY_BYTE,
+    ReplyStatus, TOTAL_SIZE,
 };
 use contracts::error::ProtocolError;
 use contracts::framer::Framer;
 use contracts::message::Reply;
 use contracts::transport::Transport;
-
 
 /// A framer for tests of the layers above it: the frames have the layout of the wire (and the
 /// right crc), but nothing is checked on the way in: no crc, no search for the start byte.
@@ -32,25 +31,28 @@ pub enum LocalFramer {
 }
 
 impl Framer for LocalFramer {
-
     fn encode(&self, request: &[u8]) -> Result<Vec<u8>, ProtocolError> {
-
         if let LocalFramer::FailsToEncode = self {
-            return Err(ProtocolError::InvalidRequest("the local framer is set to fail".to_string()));
+            return Err(ProtocolError::InvalidRequest(
+                "the local framer is set to fail".to_string(),
+            ));
         }
 
-        let (&command, payload) = request.split_first()
-            .ok_or(ProtocolError::InvalidRequest("a request needs at least its command byte".to_string()))?;
+        let (&command, payload) = request.split_first().ok_or(ProtocolError::InvalidRequest(
+            "a request needs at least its command byte".to_string(),
+        ))?;
 
         if payload.len() > MAX_PAYLOAD_SIZE {
-            return Err(ProtocolError::InvalidRequest(format!("payload of {} bytes", payload.len())));
+            return Err(ProtocolError::InvalidRequest(format!(
+                "payload of {} bytes",
+                payload.len()
+            )));
         }
 
         Ok(crate::wire::request(command, payload))
     }
 
     fn read_frame(&self, transport: &dyn Transport) -> Result<Vec<u8>, ProtocolError> {
-
         if let LocalFramer::FailsToRead = self {
             return Err(ProtocolError::Timeout);
         }
@@ -59,7 +61,9 @@ impl Framer for LocalFramer {
 
         transport.read_exact(&mut buffer[..HEADER_SIZE])?;
 
-        let length = u16::from_le_bytes([buffer[LENGTH_BYTE_OFFSET], buffer[LENGTH_BYTE_OFFSET + 1]]) as usize;
+        let length =
+            u16::from_le_bytes([buffer[LENGTH_BYTE_OFFSET], buffer[LENGTH_BYTE_OFFSET + 1]])
+                as usize;
 
         if length > MAX_PAYLOAD_SIZE {
             return Err(ProtocolError::BadReply(format!("invalid length {length}")));
@@ -73,18 +77,23 @@ impl Framer for LocalFramer {
     }
 
     fn decode(&self, data: &[u8]) -> Result<Reply, ProtocolError> {
-
         if let LocalFramer::FailsToDecode = self {
-            return Err(ProtocolError::BadReply("the local framer is set to fail".to_string()));
+            return Err(ProtocolError::BadReply(
+                "the local framer is set to fail".to_string(),
+            ));
         }
 
         // start + command + length + the status byte + crc
         if data.len() < HEADER_SIZE + 1 + CRC_SIZE {
-            return Err(ProtocolError::BadReply(format!("frame too short: {} bytes", data.len())));
+            return Err(ProtocolError::BadReply(format!(
+                "frame too short: {} bytes",
+                data.len()
+            )));
         }
 
-        let status = ReplyStatus::try_from(data[HEADER_SIZE])
-            .map_err(|_| ProtocolError::BadReply(format!("unknown status {}", data[HEADER_SIZE])))?;
+        let status = ReplyStatus::try_from(data[HEADER_SIZE]).map_err(|_| {
+            ProtocolError::BadReply(format!("unknown status {}", data[HEADER_SIZE]))
+        })?;
 
         Ok(Reply {
             cmd: data[COMMAND_BYTE_OFFSET] & !REPLY_BYTE,
@@ -109,9 +118,9 @@ mod tests {
 
     mod local_framer {
         mod encode {
-            use contracts::error::ProtocolError;
             use crate::framer::mocks::LocalFramer;
             use crate::wire;
+            use contracts::error::ProtocolError;
             use contracts::framer::Framer;
 
             #[test]
@@ -144,11 +153,11 @@ mod tests {
         }
 
         mod read_frame {
+            use crate::framer::mocks::LocalFramer;
+            use crate::transport::mocks::LocalTransport;
             use crate::wire::reply;
             use contracts::error::ProtocolError;
-            use crate::framer::mocks::LocalFramer;
             use contracts::framer::Framer;
-            use crate::transport::mocks::LocalTransport;
 
             #[test]
             fn should_return_one_frame_and_leave_the_rest_when_more_bytes_follow() {
@@ -199,10 +208,10 @@ mod tests {
         }
 
         mod decode {
+            use crate::framer::mocks::LocalFramer;
             use crate::wire::reply;
             use contracts::contract::ReplyStatus;
             use contracts::error::ProtocolError;
-            use crate::framer::mocks::LocalFramer;
             use contracts::framer::Framer;
 
             #[test]
@@ -258,14 +267,15 @@ mod tests {
 
     mod mock_framer {
         use crate::framer::mocks::MockFramer;
+        use crate::transport::mocks::LocalTransport;
         use contracts::error::ProtocolError;
         use contracts::framer::Framer;
-        use crate::transport::mocks::LocalTransport;
 
         #[test]
         fn should_return_the_frame_the_test_set_when_encode_is_expected() {
             let mut framer = MockFramer::new();
-            framer.expect_encode()
+            framer
+                .expect_encode()
                 .withf(|request| request == [0x01])
                 .returning(|_| Ok(vec![0xA5, 0x01, 0, 0, 0, 0, 0, 0]));
 
@@ -294,7 +304,9 @@ mod tests {
         #[test]
         fn should_fail_the_way_the_test_set_when_decode_is_to_refuse() {
             let mut framer = MockFramer::new();
-            framer.expect_decode().returning(|_| Err(ProtocolError::BadReply("no".to_string())));
+            framer
+                .expect_decode()
+                .returning(|_| Err(ProtocolError::BadReply("no".to_string())));
 
             let result = framer.decode(&[1, 2, 3]);
 

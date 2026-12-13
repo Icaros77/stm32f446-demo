@@ -111,6 +111,15 @@ serial, board wiring, the app, the bootloader protocol and handlers, and the Rus
 against `proto_sim`, a C simulator of the bootloader. `TESTING.md` explains how to run one
 test, a group, or the verbose output.
 
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests:
+
+- both firmware targets, built in Debug and in `-Os`, with `-Werror`, and a size report
+- the host tests (31 programs, with AddressSanitizer and UBSan)
+- `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` for the Rust tool
+- the function-size rule (`tools/check_function_length.py`, see `docs/coding-rule.md`)
+
 ## Status
 
 Done: bootloader with verified upload, region-based flash API, board/serial/app split,

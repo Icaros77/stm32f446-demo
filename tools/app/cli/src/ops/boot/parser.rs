@@ -7,7 +7,6 @@ use crate::ops::parser::OpParserContract;
 pub struct BootOpParser;
 
 impl OpParserContract for BootOpParser {
-
     type Output = Command;
 
     fn command(&self) -> &str {
@@ -15,11 +14,10 @@ impl OpParserContract for BootOpParser {
     }
 
     fn parse(&self, args: &[Arg]) -> Option<Self::Output> {
-
         let bindings: FnMatches<3> = [
             crate::ops::helper::parse::port,
             crate::ops::helper::parse::baud_rate,
-            crate::ops::helper::parse::timeout
+            crate::ops::helper::parse::timeout,
         ];
 
         let matcher = Matcher::new(&bindings);
@@ -30,7 +28,7 @@ impl OpParserContract for BootOpParser {
         let resolved_args = [
             port.unwrap_or_else(|| default_port("/dev/ttyACM0")),
             baud.unwrap_or_else(|| default_baud_rate("115200")),
-            timeout.unwrap_or_else(|| default_timeout_ms("500"))
+            timeout.unwrap_or_else(|| default_timeout_ms("500")),
         ];
 
         // just as line of defense
@@ -40,7 +38,7 @@ impl OpParserContract for BootOpParser {
 
         Some(Command::new(
             CommandKind::Boot,
-            resolved_args.into_iter().collect()
+            resolved_args.into_iter().collect(),
         ))
     }
 }

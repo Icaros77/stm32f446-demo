@@ -1,4 +1,3 @@
-
 use crate::ops;
 use crate::ops::parser::CommandArg;
 use crate::protocol::ProtocolError;
@@ -34,11 +33,13 @@ pub(crate) enum OpError {
 }
 
 impl OpError {
-
     /// Exit code of the program: 2 when the port cannot be used, 1 for anything else
     pub fn exit_code(&self) -> i32 {
         match self {
-            OpError::Protocol { error: ProtocolError::Transport(_), .. } => 2,
+            OpError::Protocol {
+                error: ProtocolError::Transport(_),
+                ..
+            } => 2,
             _ => 1,
         }
     }
@@ -47,21 +48,44 @@ impl OpError {
 impl std::fmt::Display for OpError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            OpError::MissingArgument { cmd, arg, description } => {
-                write!(f, "{}: missing argument '{arg}': {description}", cmd.as_ref())
+            OpError::MissingArgument {
+                cmd,
+                arg,
+                description,
+            } => {
+                write!(
+                    f,
+                    "{}: missing argument '{arg}': {description}",
+                    cmd.as_ref()
+                )
             }
-            OpError::InvalidArgument { cmd, arg, description } => {
-                write!(f, "{}: invalid argument '{arg}': {description}", cmd.as_ref())
+            OpError::InvalidArgument {
+                cmd,
+                arg,
+                description,
+            } => {
+                write!(
+                    f,
+                    "{}: invalid argument '{arg}': {description}",
+                    cmd.as_ref()
+                )
             }
             // The protocol only knows that nothing came back. That the board has to be put into
             // its bootloader first is what this program knows about it.
-            OpError::Protocol { cmd, error: error @ ProtocolError::Timeout } => write!(
+            OpError::Protocol {
+                cmd,
+                error: error @ ProtocolError::Timeout,
+            } => write!(
                 f,
                 "{}: {error} (is the bootloader running? hold the blue USER button while pressing reset)",
                 cmd.as_ref()
             ),
             OpError::Protocol { cmd, error } => write!(f, "{}: {error}", cmd.as_ref()),
-            OpError::File { cmd, path, description } => {
+            OpError::File {
+                cmd,
+                path,
+                description,
+            } => {
                 write!(f, "{}: cannot use '{path}': {description}", cmd.as_ref())
             }
             OpError::Failed { cmd, description } => write!(f, "{}: {description}", cmd.as_ref()),
@@ -78,7 +102,7 @@ pub(crate) enum CommandKind {
     Erase = 3,
     Upload = 4,
     Finish = 5,
-    Boot = 6
+    Boot = 6,
 }
 
 impl AsRef<str> for CommandKind {
@@ -90,7 +114,7 @@ impl AsRef<str> for CommandKind {
             CommandKind::Erase => "erase",
             CommandKind::Upload => "upload",
             CommandKind::Finish => "finish",
-            CommandKind::Boot => "boot"
+            CommandKind::Boot => "boot",
         }
     }
 }
@@ -112,14 +136,14 @@ impl TryFrom<u8> for CommandKind {
             4 => Ok(CommandKind::Upload),
             5 => Ok(CommandKind::Finish),
             6 => Ok(CommandKind::Boot),
-            _ => Err(())
+            _ => Err(()),
         }
     }
 }
 
 pub(crate) struct Command {
     kind: CommandKind,
-    args: Vec<CommandArg>
+    args: Vec<CommandArg>,
 }
 
 impl Command {
@@ -128,13 +152,11 @@ impl Command {
     }
 }
 
-
 pub struct OpExecute {
     command: Command,
 }
 
 impl OpExecute {
-    
     pub(crate) fn new(command: Command) -> Self {
         Self { command }
     }
@@ -151,7 +173,6 @@ impl OpExecute {
     }
 
     pub(crate) fn run(self) -> Result<(), OpError> {
-
         match self.command.kind {
             CommandKind::Help => ops::help::HelpOp::run(self.command.args),
             CommandKind::Hello => ops::hello::HelloOp::run(self.command.args),
@@ -172,7 +193,10 @@ mod tests {
 
         #[test]
         fn should_tell_how_to_enter_the_bootloader_when_the_error_is_a_timeout() {
-            let error = OpError::Protocol { cmd: CommandKind::Hello, error: ProtocolError::Timeout };
+            let error = OpError::Protocol {
+                cmd: CommandKind::Hello,
+                error: ProtocolError::Timeout,
+            };
 
             let text = error.to_string();
 

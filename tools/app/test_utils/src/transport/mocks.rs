@@ -6,11 +6,11 @@
 //!
 //! The trait is in the `contracts` crate. Nothing in here asserts.
 
+use contracts::error::TransportError;
+use contracts::transport::Transport;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::time::Duration;
-use contracts::error::TransportError;
-use contracts::transport::Transport;
 
 /// What a local transport remembers and what it still has to say
 #[derive(Debug, Default)]
@@ -38,7 +38,6 @@ pub enum LocalTransport {
 }
 
 impl LocalTransport {
-
     pub fn silent() -> Self {
         LocalTransport::Silent(Recording::default())
     }
@@ -53,7 +52,9 @@ impl LocalTransport {
 
     fn recording(&self) -> Option<&Recording> {
         match self {
-            LocalTransport::Silent(recording) | LocalTransport::Scripted(recording) => Some(recording),
+            LocalTransport::Silent(recording) | LocalTransport::Scripted(recording) => {
+                Some(recording)
+            }
             LocalTransport::Broken(_) => None,
         }
     }
@@ -68,7 +69,10 @@ impl LocalTransport {
     /// Bytes that were already waiting in the input buffer before the request
     pub fn stale(&self, bytes: &[u8]) {
         if let Some(recording) = self.recording() {
-            recording.incoming.borrow_mut().extend(bytes.iter().copied());
+            recording
+                .incoming
+                .borrow_mut()
+                .extend(bytes.iter().copied());
         }
     }
 
@@ -81,12 +85,16 @@ impl LocalTransport {
 
     /// Everything that was written, in order
     pub fn written(&self) -> Vec<u8> {
-        self.recording().map(|r| r.written.borrow().clone()).unwrap_or_default()
+        self.recording()
+            .map(|r| r.written.borrow().clone())
+            .unwrap_or_default()
     }
 
     /// Every timeout that was set, in order
     pub fn timeouts(&self) -> Vec<Duration> {
-        self.recording().map(|r| r.timeouts.borrow().clone()).unwrap_or_default()
+        self.recording()
+            .map(|r| r.timeouts.borrow().clone())
+            .unwrap_or_default()
     }
 
     /// How many times the input was cleared
@@ -96,15 +104,18 @@ impl LocalTransport {
 
     /// Bytes that are readable and not read yet
     pub fn pending(&self) -> usize {
-        self.recording().map(|r| r.incoming.borrow().len()).unwrap_or_default()
+        self.recording()
+            .map(|r| r.incoming.borrow().len())
+            .unwrap_or_default()
     }
 }
 
 impl Transport for LocalTransport {
-
     fn read_exact(&self, buffer: &mut [u8]) -> Result<(), TransportError> {
         match self {
-            LocalTransport::Broken(description) => Err(TransportError::Peripheral(description.clone())),
+            LocalTransport::Broken(description) => {
+                Err(TransportError::Peripheral(description.clone()))
+            }
             LocalTransport::Silent(_) => Err(TransportError::Timeout),
             LocalTransport::Scripted(recording) => {
                 let mut incoming = recording.incoming.borrow_mut();
@@ -123,7 +134,9 @@ impl Transport for LocalTransport {
 
     fn read(&self, buffer: &mut [u8]) -> Result<usize, TransportError> {
         match self {
-            LocalTransport::Broken(description) => Err(TransportError::Peripheral(description.clone())),
+            LocalTransport::Broken(description) => {
+                Err(TransportError::Peripheral(description.clone()))
+            }
             LocalTransport::Silent(_) => Err(TransportError::Timeout),
             LocalTransport::Scripted(recording) => {
                 let mut incoming = recording.incoming.borrow_mut();
@@ -139,7 +152,11 @@ impl Transport for LocalTransport {
                     }
                 }
 
-                if count == 0 { Err(TransportError::Timeout) } else { Ok(count) }
+                if count == 0 {
+                    Err(TransportError::Timeout)
+                } else {
+                    Ok(count)
+                }
             }
         }
     }
@@ -148,8 +165,13 @@ impl Transport for LocalTransport {
         match self.recording() {
             None => Err(self.broken_error()),
             Some(recording) => {
-                let taken = buffer.len().min(recording.max_write.get().unwrap_or(usize::MAX));
-                recording.written.borrow_mut().extend_from_slice(&buffer[..taken]);
+                let taken = buffer
+                    .len()
+                    .min(recording.max_write.get().unwrap_or(usize::MAX));
+                recording
+                    .written
+                    .borrow_mut()
+                    .extend_from_slice(&buffer[..taken]);
 
                 Ok(taken)
             }
@@ -158,7 +180,9 @@ impl Transport for LocalTransport {
 
     fn flush(&self) -> Result<(), TransportError> {
         match self {
-            LocalTransport::Broken(description) => Err(TransportError::Peripheral(description.clone())),
+            LocalTransport::Broken(description) => {
+                Err(TransportError::Peripheral(description.clone()))
+            }
             LocalTransport::Silent(_) => Ok(()),
             LocalTransport::Scripted(recording) => {
                 if let Some(reply) = recording.replies.borrow_mut().pop_front() {
@@ -221,8 +245,8 @@ mod tests {
 
     mod local_transport {
         mod read_exact {
-            use contracts::error::TransportError;
             use crate::transport::mocks::LocalTransport;
+            use contracts::error::TransportError;
             use contracts::transport::Transport;
 
             #[test]
@@ -267,13 +291,15 @@ mod tests {
 
                 let result = transport.read_exact(&mut buffer);
 
-                assert!(matches!(result, Err(TransportError::Peripheral(ref d)) if d == "cable pulled"));
+                assert!(
+                    matches!(result, Err(TransportError::Peripheral(ref d)) if d == "cable pulled")
+                );
             }
         }
 
         mod read {
-            use contracts::error::TransportError;
             use crate::transport::mocks::LocalTransport;
+            use contracts::error::TransportError;
             use contracts::transport::Transport;
 
             #[test]
@@ -300,8 +326,8 @@ mod tests {
         }
 
         mod write {
-            use contracts::error::TransportError;
             use crate::transport::mocks::LocalTransport;
+            use contracts::error::TransportError;
             use contracts::transport::Transport;
 
             #[test]
@@ -348,8 +374,8 @@ mod tests {
         }
 
         mod write_all {
-            use contracts::error::TransportError;
             use crate::transport::mocks::LocalTransport;
+            use contracts::error::TransportError;
             use contracts::transport::Transport;
 
             #[test]
@@ -430,7 +456,10 @@ mod tests {
                 transport.set_timeout(Duration::from_millis(500)).unwrap();
                 let timeouts = transport.timeouts();
 
-                assert_eq!(timeouts, vec![Duration::from_secs(60), Duration::from_millis(500)]);
+                assert_eq!(
+                    timeouts,
+                    vec![Duration::from_secs(60), Duration::from_millis(500)]
+                );
             }
         }
 
@@ -461,7 +490,10 @@ mod tests {
         #[test]
         fn should_answer_what_the_test_set_when_a_call_is_expected() {
             let mut transport = MockTransport::new();
-            transport.expect_write().times(1).returning(|buffer| Ok(buffer.len()));
+            transport
+                .expect_write()
+                .times(1)
+                .returning(|buffer| Ok(buffer.len()));
 
             let taken = transport.write(&[1, 2, 3]).unwrap();
 
@@ -485,7 +517,9 @@ mod tests {
         #[test]
         fn should_fail_the_way_the_test_set_when_the_port_is_to_time_out() {
             let mut transport = MockTransport::new();
-            transport.expect_flush().returning(|| Err(TransportError::Timeout));
+            transport
+                .expect_flush()
+                .returning(|| Err(TransportError::Timeout));
 
             let result = transport.flush();
 

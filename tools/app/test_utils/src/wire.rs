@@ -59,10 +59,18 @@ pub fn split_requests(mut written: &[u8]) -> Result<Vec<(u8, Vec<u8>)>, String> 
         let end = HEADER_SIZE + length + CRC_SIZE;
 
         if written.len() < end {
-            return Err(format!("the length says {length}, only {} bytes are there", written.len()));
+            return Err(format!(
+                "the length says {length}, only {} bytes are there",
+                written.len()
+            ));
         }
 
-        let crc = u32::from_le_bytes([written[end - 4], written[end - 3], written[end - 2], written[end - 1]]);
+        let crc = u32::from_le_bytes([
+            written[end - 4],
+            written[end - 3],
+            written[end - 2],
+            written[end - 1],
+        ]);
 
         if crc != crc32fast::hash(&written[1..end - CRC_SIZE]) {
             return Err("crc mismatch".to_string());
@@ -96,7 +104,10 @@ mod tests {
 
             assert_eq!(
                 frame,
-                vec![0xA5, 0x03, 0x08, 0x00, 0x34, 0x12, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0x3F, 0x3B, 0xAC, 0x4D]
+                vec![
+                    0xA5, 0x03, 0x08, 0x00, 0x34, 0x12, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0x3F,
+                    0x3B, 0xAC, 0x4D
+                ]
             );
         }
     }
@@ -108,7 +119,12 @@ mod tests {
         fn should_match_the_known_frame_when_reply_is_hello_with_its_data() {
             let frame = reply(0x01, 0x00, &[0x01, 0x00, 0x02]);
 
-            assert_eq!(frame, vec![0xA5, 0x81, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x35, 0x77, 0x50, 0xC7]);
+            assert_eq!(
+                frame,
+                vec![
+                    0xA5, 0x81, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x35, 0x77, 0x50, 0xC7
+                ]
+            );
         }
 
         #[test]

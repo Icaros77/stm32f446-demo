@@ -1,7 +1,6 @@
 use cli::args::Cli;
 
 fn main() {
-
     let args = std::env::args().collect::<Vec<String>>();
 
     let executable = match Cli::parse(args) {

@@ -1,11 +1,9 @@
-
-
 use crate::protocol::contract::{
-    COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE, START_BYTE, START_BYTE_OFFSET,
-    TOTAL_SIZE,
+    COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE, START_BYTE,
+    START_BYTE_OFFSET, TOTAL_SIZE,
 };
-use crate::protocol::{ProtocolError, Reply};
 use crate::protocol::framer::Framer;
+use crate::protocol::{ProtocolError, Reply};
 use crate::transport::Transport;
 
 /// Bytes that are not a frame start are skipped while looking for one. A board that is
@@ -14,18 +12,17 @@ const MAX_SKIPPED_BYTES: usize = 4096;
 
 pub(crate) struct UartFramer;
 
-
 impl Framer for UartFramer {
-
     /// `request` is the command byte followed by its payload
     fn encode(&self, request: &[u8]) -> Result<Vec<u8>, ProtocolError> {
-
-        let (&command, payload) = request.split_first()
-            .ok_or(ProtocolError::InvalidRequest("a request needs at least its command byte".to_string()))?;
+        let (&command, payload) = request.split_first().ok_or(ProtocolError::InvalidRequest(
+            "a request needs at least its command byte".to_string(),
+        ))?;
 
         if payload.len() > MAX_PAYLOAD_SIZE {
             return Err(ProtocolError::InvalidRequest(format!(
-                "payload of {} bytes, the most a frame takes is {MAX_PAYLOAD_SIZE}", payload.len()
+                "payload of {} bytes, the most a frame takes is {MAX_PAYLOAD_SIZE}",
+                payload.len()
             )));
         }
 
@@ -43,7 +40,6 @@ impl Framer for UartFramer {
     }
 
     fn read_frame(&self, transport: &dyn Transport) -> Result<Vec<u8>, ProtocolError> {
-
         let mut buf = [0u8; TOTAL_SIZE];
         let mut skipped = 0usize;
 
@@ -57,13 +53,16 @@ impl Framer for UartFramer {
 
             skipped += 1;
             if skipped > MAX_SKIPPED_BYTES {
-                return Err(ProtocolError::BadReply("no frame start in the incoming bytes".to_string()));
+                return Err(ProtocolError::BadReply(
+                    "no frame start in the incoming bytes".to_string(),
+                ));
             }
         }
 
         transport.read_exact(&mut buf[COMMAND_BYTE_OFFSET..HEADER_SIZE])?;
 
-        let length = u16::from_le_bytes([buf[LENGTH_BYTE_OFFSET], buf[LENGTH_BYTE_OFFSET + 1]]) as usize;
+        let length =
+            u16::from_le_bytes([buf[LENGTH_BYTE_OFFSET], buf[LENGTH_BYTE_OFFSET + 1]]) as usize;
 
         // Check before reading on: a garbage length must not make us wait for 64 KiB
         if length > MAX_PAYLOAD_SIZE {
@@ -78,7 +77,6 @@ impl Framer for UartFramer {
     }
 
     fn decode(&self, rx_frame: &[u8]) -> Result<Reply, ProtocolError> {
-
         // structure first (start, length), then the crc, and only then what the bytes mean:
         // a damaged frame is reported as damaged, not as a "bad command"
         let frame = decode::DecodeFrameBuilder::new(rx_frame)?
@@ -94,9 +92,9 @@ impl Framer for UartFramer {
 }
 
 mod encode {
-    use std::marker::PhantomData;
     use crate::protocol;
     use crate::protocol::contract::{COMMAND_BYTE_OFFSET, START_BYTE};
+    use std::marker::PhantomData;
 
     pub struct StartByteEncoding;
 
@@ -118,9 +116,7 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<StartByteEncoding> {
-
         pub fn new(capacity: usize) -> EncodeFrameBuilder<StartByteEncoding> {
-
             EncodeFrameBuilder {
                 buffer: Vec::with_capacity(capacity),
                 _maker: PhantomData,
@@ -139,7 +135,6 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<CommandByteEncoding> {
-
         pub fn encode_command(self, command: u8) -> EncodeFrameBuilder<LengthBytesEncoding> {
             let mut buffer = self.buffer;
             buffer.push(command);
@@ -152,7 +147,6 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<LengthBytesEncoding> {
-
         /// `length` is the size of the payload alone, the command is not counted.
         /// The caller has already checked it against MAX_PAYLOAD_SIZE.
         pub fn encode_length(self, length: u16) -> EncodeFrameBuilder<PayloadBytesEncoding> {
@@ -169,7 +163,6 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<PayloadBytesEncoding> {
-
         pub fn encode_payload(self, payload: &[u8]) -> EncodeFrameBuilder<CrcBytesEncoding> {
             let mut buffer = self.buffer;
             buffer.extend_from_slice(payload);
@@ -182,7 +175,6 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<CrcBytesEncoding> {
-
         pub fn encode_crc(self) -> EncodeFrameBuilder<EndEncoding> {
             let mut buffer = self.buffer;
 
@@ -200,23 +192,21 @@ mod encode {
     }
 
     impl EncodeFrameBuilder<EndEncoding> {
-
         pub fn build(self) -> Vec<u8> {
             self.buffer
         }
     }
 }
 
-
 mod decode {
-    use std::marker::PhantomData;
     use crate::protocol;
     use crate::protocol::ProtocolError;
-    use crate::protocol::contract::{
-        ReplyStatus, COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE, REPLY_BYTE,
-        START_BYTE, START_BYTE_OFFSET, TOTAL_SIZE,
-    };
     use crate::protocol::Reply;
+    use crate::protocol::contract::{
+        COMMAND_BYTE_OFFSET, CRC_SIZE, HEADER_SIZE, LENGTH_BYTE_OFFSET, MAX_PAYLOAD_SIZE,
+        REPLY_BYTE, ReplyStatus, START_BYTE, START_BYTE_OFFSET, TOTAL_SIZE,
+    };
+    use std::marker::PhantomData;
 
     pub struct StartByteDecoding;
 
@@ -239,7 +229,6 @@ mod decode {
     }
 
     impl<'a, T> DecodeFrameBuilder<'a, T> {
-
         fn next<N>(self) -> DecodeFrameBuilder<'a, N> {
             DecodeFrameBuilder {
                 rx_buffer: self.rx_buffer,
@@ -250,15 +239,19 @@ mod decode {
 
     impl<'a> DecodeFrameBuilder<'a, StartByteDecoding> {
         pub fn new(rx_buffer: &'a [u8]) -> Result<Self, ProtocolError> {
-
             // start + command + length + at least the status byte + crc
             if rx_buffer.len() < HEADER_SIZE + 1 + CRC_SIZE {
-                return Err(ProtocolError::BadReply(format!("frame too short: {} bytes", rx_buffer.len())));
+                return Err(ProtocolError::BadReply(format!(
+                    "frame too short: {} bytes",
+                    rx_buffer.len()
+                )));
             }
 
             if rx_buffer.len() > TOTAL_SIZE {
                 return Err(ProtocolError::BadReply(format!(
-                    "frame over {} bytes: got {}", TOTAL_SIZE, rx_buffer.len()
+                    "frame over {} bytes: got {}",
+                    TOTAL_SIZE,
+                    rx_buffer.len()
                 )));
             }
 
@@ -268,9 +261,9 @@ mod decode {
             })
         }
 
-
-        pub fn decode_start_byte(self) -> Result<DecodeFrameBuilder<'a, LengthBytesDecoding>, ProtocolError> {
-
+        pub fn decode_start_byte(
+            self,
+        ) -> Result<DecodeFrameBuilder<'a, LengthBytesDecoding>, ProtocolError> {
             if self.rx_buffer[START_BYTE_OFFSET] != START_BYTE {
                 return Err(ProtocolError::BadReply("missing start byte".to_string()));
             }
@@ -280,12 +273,13 @@ mod decode {
     }
 
     impl<'a> DecodeFrameBuilder<'a, LengthBytesDecoding> {
-
         /// The length field has to be sane and has to match the bytes we were given
-        pub fn decode_length(self) -> Result<DecodeFrameBuilder<'a, CrcBytesDecoding>, ProtocolError> {
-
+        pub fn decode_length(
+            self,
+        ) -> Result<DecodeFrameBuilder<'a, CrcBytesDecoding>, ProtocolError> {
             let rx = self.rx_buffer;
-            let length = u16::from_le_bytes([rx[LENGTH_BYTE_OFFSET], rx[LENGTH_BYTE_OFFSET + 1]]) as usize;
+            let length =
+                u16::from_le_bytes([rx[LENGTH_BYTE_OFFSET], rx[LENGTH_BYTE_OFFSET + 1]]) as usize;
 
             // a reply always has its status byte, so the length is never 0
             if length == 0 || length > MAX_PAYLOAD_SIZE {
@@ -294,7 +288,8 @@ mod decode {
 
             if rx.len() != HEADER_SIZE + length + CRC_SIZE {
                 return Err(ProtocolError::BadReply(format!(
-                    "length field says {length}, frame is {} bytes", rx.len()
+                    "length field says {length}, frame is {} bytes",
+                    rx.len()
                 )));
             }
 
@@ -303,9 +298,9 @@ mod decode {
     }
 
     impl<'a> DecodeFrameBuilder<'a, CrcBytesDecoding> {
-
-        pub fn decode_crc(self) -> Result<DecodeFrameBuilder<'a, CommandResultByteDecoding>, ProtocolError> {
-
+        pub fn decode_crc(
+            self,
+        ) -> Result<DecodeFrameBuilder<'a, CommandResultByteDecoding>, ProtocolError> {
             let rx = self.rx_buffer;
             let at = rx.len() - CRC_SIZE;
 
@@ -321,14 +316,16 @@ mod decode {
     }
 
     impl<'a> DecodeFrameBuilder<'a, CommandResultByteDecoding> {
-
         /// This is CMD | REPLY_BYTE: a request echoed back is not a reply
-        pub fn decode_command_reply_byte(self) -> Result<DecodeFrameBuilder<'a, ReplyStatusByteDecoding>, ProtocolError> {
-
+        pub fn decode_command_reply_byte(
+            self,
+        ) -> Result<DecodeFrameBuilder<'a, ReplyStatusByteDecoding>, ProtocolError> {
             let byte = self.rx_buffer[COMMAND_BYTE_OFFSET];
 
             if byte & REPLY_BYTE == 0 {
-                return Err(ProtocolError::BadReply(format!("0x{byte:02X} is not a reply")));
+                return Err(ProtocolError::BadReply(format!(
+                    "0x{byte:02X} is not a reply"
+                )));
             }
 
             Ok(self.next())
@@ -336,9 +333,9 @@ mod decode {
     }
 
     impl<'a> DecodeFrameBuilder<'a, ReplyStatusByteDecoding> {
-
-        pub fn decode_reply_status_byte(self) -> Result<DecodeFrameBuilder<'a, EndDecoding>, ProtocolError> {
-
+        pub fn decode_reply_status_byte(
+            self,
+        ) -> Result<DecodeFrameBuilder<'a, EndDecoding>, ProtocolError> {
             let status = self.rx_buffer[HEADER_SIZE];
 
             ReplyStatus::try_from(status)
@@ -349,10 +346,8 @@ mod decode {
     }
 
     impl DecodeFrameBuilder<'_, EndDecoding> {
-
         /// Every byte of the frame has been checked by now, so this only picks the parts out
         pub fn build(self) -> Reply {
-
             let rx = self.rx_buffer;
             let status = ReplyStatus::try_from(rx[HEADER_SIZE])
                 .expect("decode_reply_status_byte checked the status");
@@ -366,7 +361,6 @@ mod decode {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
 
@@ -374,7 +368,9 @@ mod tests {
         use crate::protocol::framer::{Framer, UartFramer};
 
         // HELLO reply: version 1, max payload 512. All vectors computed with python zlib.
-        pub const HELLO_REPLY: [u8; 12] = [0xA5, 0x81, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x35, 0x77, 0x50, 0xC7];
+        pub const HELLO_REPLY: [u8; 12] = [
+            0xA5, 0x81, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x35, 0x77, 0x50, 0xC7,
+        ];
 
         /// The bytes `UartFramer` puts on the wire for this request (command byte, then payload)
         pub fn encoded(request: &[u8]) -> Vec<u8> {
@@ -385,8 +381,8 @@ mod tests {
     mod encode {
         use super::helper::*;
         use crate::protocol;
-        use crate::protocol::framer::{Framer, UartFramer};
         use crate::protocol::ProtocolError;
+        use crate::protocol::framer::{Framer, UartFramer};
 
         #[test]
         fn should_have_no_payload_when_request_is_hello() {
@@ -432,7 +428,10 @@ mod tests {
 
             assert_eq!(
                 frame,
-                [0xA5, 0x03, 0x08, 0x00, 0x34, 0x12, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0x3F, 0x3B, 0xAC, 0x4D]
+                [
+                    0xA5, 0x03, 0x08, 0x00, 0x34, 0x12, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0x3F,
+                    0x3B, 0xAC, 0x4D
+                ]
             );
         }
 
@@ -462,7 +461,10 @@ mod tests {
         #[test]
         fn should_succeed_when_payload_is_the_max_size() {
             let mut request = vec![0x03];
-            request.extend(std::iter::repeat_n(0u8, protocol::contract::MAX_PAYLOAD_SIZE));
+            request.extend(std::iter::repeat_n(
+                0u8,
+                protocol::contract::MAX_PAYLOAD_SIZE,
+            ));
 
             let frame = encoded(&request);
 
@@ -472,7 +474,10 @@ mod tests {
         #[test]
         fn should_fail_when_payload_is_over_the_max_size() {
             let mut request = vec![0x03];
-            request.extend(std::iter::repeat_n(0u8, protocol::contract::MAX_PAYLOAD_SIZE + 1));
+            request.extend(std::iter::repeat_n(
+                0u8,
+                protocol::contract::MAX_PAYLOAD_SIZE + 1,
+            ));
 
             let result = UartFramer.encode(&request);
 
@@ -491,9 +496,9 @@ mod tests {
 
     mod decode {
         use super::helper::*;
+        use crate::protocol::ProtocolError;
         use crate::protocol::contract::ReplyStatus;
         use crate::protocol::framer::{Framer, UartFramer};
-        use crate::protocol::ProtocolError;
         use test_utils::framer::helper::damaged;
         use test_utils::wire;
 
@@ -662,8 +667,8 @@ mod tests {
 
     mod read_frame {
         use super::helper::*;
-        use crate::protocol::framer::{Framer, UartFramer};
         use crate::protocol::ProtocolError;
+        use crate::protocol::framer::{Framer, UartFramer};
         use test_utils::framer::helper::preceded_by;
         use test_utils::transport::helper::with_incoming;
 

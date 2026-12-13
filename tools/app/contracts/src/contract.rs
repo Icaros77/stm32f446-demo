@@ -75,8 +75,13 @@ impl std::fmt::Display for Refusal {
             Refusal::BadCrc => write!(f, "the bootloader reported a bad crc for our request"),
             Refusal::BadLength => write!(f, "the bootloader reported a bad length"),
             Refusal::BadCommand => write!(f, "the bootloader reported a bad command"),
-            Refusal::HandlerFailed => write!(f, "the bootloader reported that the operation failed"),
-            Refusal::NotReady => write!(f, "the bootloader is not ready for that (no verified image yet)"),
+            Refusal::HandlerFailed => {
+                write!(f, "the bootloader reported that the operation failed")
+            }
+            Refusal::NotReady => write!(
+                f,
+                "the bootloader is not ready for that (no verified image yet)"
+            ),
         }
     }
 }

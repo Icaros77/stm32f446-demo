@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# a new push to the same branch cancels the run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Both binaries, built the way the board gets them. Warnings are errors here: the code has
+  # none, and a new one fails the build. Debug (-O0) and MinSizeRel (-Os) are both built because
+  # some warnings only show up when the compiler optimises.
+  firmware:
+    name: firmware (${{ matrix.build_type }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, MinSizeRel]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi cmake
+          arm-none-eabi-gcc --version | head -1
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_C_FLAGS=-Werror
+
+      - name: Build the firmware and the bootloader
+        run: cmake --build build --target firmware bootloader
+
+      - name: Sizes
+        run: |
+          {
+            echo "### Sizes (${{ matrix.build_type }})"
+            echo '```'
+            arm-none-eabi-size build/firmware.elf build/bootloader/bootloader.elf
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.build_type }}
+          path: |
+            build/firmware.bin
+            build/firmware.elf
+            build/firmware.map
+            build/bootloader/bootloader.elf
+          retention-days: 14
+
+  # The C tests on the PC (fake registers, wrapped drivers), the bootloader simulator, and the
+  # Rust tool against the simulator. They build with AddressSanitizer and UBSan.
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libcmocka-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/app
+
+      - name: Configure
+        run: cmake -S tests -B build-tests
+
+      - name: Build
+        run: cmake --build build-tests -j"$(nproc)"
+
+      - name: Run
+        run: ctest --test-dir build-tests --output-on-failure
+
+  # The host tool in tools/app.
+  rust:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/app
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  # The one coding rule: see docs/coding-rule.md.
+  rule:
+    name: function size rule
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check_function_length.py --github

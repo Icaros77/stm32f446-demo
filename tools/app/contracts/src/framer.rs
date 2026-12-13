@@ -4,7 +4,6 @@ use crate::transport::Transport;
 
 /// How requests and replies look on one kind of link
 pub trait Framer {
-
     /// `request` is the command byte followed by its payload. Returns the bytes to put on the link.
     fn encode(&self, request: &[u8]) -> Result<Vec<u8>, ProtocolError>;
 
