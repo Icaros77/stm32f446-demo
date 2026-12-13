@@ -160,6 +160,18 @@ void test_init_fills_the_handle(void) {
     TEST_ASSERT_EQUAL_UINT8(5u, dma.index);
 }
 
+void test_init_keeps_a_copy_of_the_config_in_the_handle(void) {
+    const Dma_Config config = tx_config();
+
+    TEST_ASSERT_EQUAL(DMA_OK, dma_init(&dma, &controller, &stream, 6u, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT8(4u, dma.config.channel);
+    TEST_ASSERT_EQUAL(DMA_DIR_MEMORY_TO_PERIPHERAL, dma.config.direction);
+    TEST_ASSERT_FALSE(dma.config.circular);
+    TEST_ASSERT_EQUAL(DMA_PRIORITY_MEDIUM, dma.config.priority);
+    TEST_ASSERT_EQUAL_HEX32(DMA_IRQ_TRANSFER_COMPLETE, dma.config.irq);
+}
+
 void test_init_accepts_every_stream_index(void) {
     for (uint8_t index = 0u; index < 8u; index++) {
         Dma_t handle;
@@ -422,6 +434,33 @@ void test_stop_with_a_null_handle_does_nothing(void) {
     TEST_ASSERT_EQUAL_UINT32(0u, wait_calls);
 }
 
+/* ---- dma_is_running ---- */
+
+void test_is_running_follows_the_en_bit(void) {
+    init_ok(5u, rx_config());
+    TEST_ASSERT_FALSE(dma_is_running(&dma));
+
+    stream.CR |= 0x1u;
+    TEST_ASSERT_TRUE(dma_is_running(&dma));
+
+    stream.CR &= ~0x1u;                     // the chip does this itself at the end of a normal transfer
+    TEST_ASSERT_FALSE(dma_is_running(&dma));
+}
+
+void test_is_running_looks_at_en_and_nothing_else(void) {
+    init_ok(5u, rx_config());
+    stream.CR = 0xFFFFFFFEu;
+
+    TEST_ASSERT_FALSE(dma_is_running(&dma));
+}
+
+void test_is_running_of_a_null_handle_is_false(void) {
+    Dma_t empty = {0};
+
+    TEST_ASSERT_FALSE(dma_is_running(nullptr));
+    TEST_ASSERT_FALSE(dma_is_running(&empty));
+}
+
 /* ---- dma_remaining ---- */
 
 void test_remaining_is_what_is_left_in_ndtr(void) {
@@ -567,6 +606,7 @@ int main(void) {
     RUN_TEST(test_init_replaces_what_the_control_register_held_before);
     RUN_TEST(test_init_does_not_start_the_stream_and_leaves_its_addresses_alone);
     RUN_TEST(test_init_fills_the_handle);
+    RUN_TEST(test_init_keeps_a_copy_of_the_config_in_the_handle);
     RUN_TEST(test_init_accepts_every_stream_index);
     RUN_TEST(test_init_ok_result_has_no_detail);
     RUN_TEST(test_init_with_a_null_argument_touches_nothing);
@@ -587,6 +627,9 @@ int main(void) {
     RUN_TEST(test_stop_of_a_stopped_stream_answers_ok_without_waiting);
     RUN_TEST(test_stop_that_never_completes_is_a_timeout_with_the_register_in_the_code);
     RUN_TEST(test_stop_with_a_null_handle_does_nothing);
+    RUN_TEST(test_is_running_follows_the_en_bit);
+    RUN_TEST(test_is_running_looks_at_en_and_nothing_else);
+    RUN_TEST(test_is_running_of_a_null_handle_is_false);
     RUN_TEST(test_remaining_is_what_is_left_in_ndtr);
     RUN_TEST(test_remaining_of_a_null_handle_is_zero);
     RUN_TEST(test_flags_report_the_transfer_complete_flag_of_every_stream);

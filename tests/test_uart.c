@@ -754,6 +754,151 @@ void test_wait_tx_complete_timeout_names_the_operation(void) {
     TEST_ASSERT_EQUAL_HEX32(SR_TXE, result.code);
 }
 
+/* ---- DMA requests (CR3: EIE = bit 0 (0x01), HDSEL = bit 3 (0x08), DMAR = bit 6 (0x40), -------
+ * DMAT = bit 7 (0x80), ONEBIT = bit 11 (0x800)) ---------------------------------------------- */
+
+#define CR3_EIE     0x0001u
+#define CR3_HDSEL   0x0008u
+#define CR3_DMAR    0x0040u
+#define CR3_DMAT    0x0080u
+#define CR3_ONEBIT  0x0800u
+
+void test_dma_enable_rx_sets_dmar_and_the_error_interrupt(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    uart_dma_enable(&uart, UART_DMA_RX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAR | CR3_EIE, usart.CR3);
+}
+
+void test_dma_enable_tx_sets_only_dmat(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    uart_dma_enable(&uart, UART_DMA_TX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAT, usart.CR3);
+}
+
+void test_dma_enable_both_sets_both_requests_and_the_error_interrupt(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAR | CR3_DMAT | CR3_EIE, usart.CR3);
+}
+
+void test_dma_enable_keeps_the_other_cr3_bits(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    usart.CR3 = CR3_HDSEL | CR3_ONEBIT;
+
+    uart_dma_enable(&uart, UART_DMA_RX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_HDSEL | CR3_ONEBIT | CR3_DMAR | CR3_EIE, usart.CR3);
+}
+
+void test_dma_enable_twice_is_the_same_as_once(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    uart_dma_enable(&uart, UART_DMA_RX);
+    uart_dma_enable(&uart, UART_DMA_RX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAR | CR3_EIE, usart.CR3);
+}
+
+void test_dma_enable_ignores_bits_that_are_not_requests(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    uart_dma_enable(&uart, (UART_DMA)CR3_HDSEL);                      // half duplex is not ours to set
+    TEST_ASSERT_EQUAL_HEX32(0u, usart.CR3);
+
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_TX | CR3_ONEBIT | CR3_EIE));
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAT, usart.CR3);                    // and EIE only comes with RX
+}
+
+void test_dma_enable_writes_only_cr3(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    const USART_TypeDef before = usart;
+
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+    usart.CR3 = before.CR3;
+
+    TEST_ASSERT_EQUAL_MEMORY(&before, &usart, sizeof usart);
+}
+
+void test_dma_disable_rx_clears_dmar_and_the_error_interrupt_and_keeps_tx(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+
+    uart_dma_disable(&uart, UART_DMA_RX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAT, usart.CR3);
+}
+
+void test_dma_disable_tx_clears_dmat_and_keeps_the_error_interrupt_of_rx(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+
+    uart_dma_disable(&uart, UART_DMA_TX);
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_DMAR | CR3_EIE, usart.CR3);
+}
+
+void test_dma_disable_keeps_the_other_cr3_bits_and_ignores_what_is_not_a_request(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    usart.CR3 = CR3_HDSEL | CR3_ONEBIT | CR3_DMAR | CR3_EIE;
+
+    uart_dma_disable(&uart, (UART_DMA)(UART_DMA_RX | CR3_HDSEL));
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_HDSEL | CR3_ONEBIT, usart.CR3);
+}
+
+void test_dma_disable_of_what_is_not_enabled_changes_nothing(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    usart.CR3 = CR3_ONEBIT;
+
+    uart_dma_disable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+
+    TEST_ASSERT_EQUAL_HEX32(CR3_ONEBIT, usart.CR3);
+}
+
+void test_data_address_is_the_address_of_dr(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+
+    TEST_ASSERT_EQUAL_UINT((uintptr_t)&usart.DR, uart_data_address(&uart));
+}
+
+void test_data_address_is_dr_at_offset_4_of_the_usart(void) {
+    // SR at 0x00, DR at 0x04: the reference manual's register map
+    TEST_ASSERT_EQUAL_UINT((uintptr_t)&usart + 4u, uart_data_address(&uart));
+}
+
+void test_reset_switches_the_dma_requests_off(void) {
+    (void)init_uart(APB1_HZ, 115200u);
+    uart_dma_enable(&uart, (UART_DMA)(UART_DMA_RX | UART_DMA_TX));
+
+    uart_reset(&uart);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, usart.CR3);
+}
+
+// the tests of the DMA requests, run from main: keeps main under the size rule
+static void run_dma_request_tests(void) {
+    RUN_TEST(test_dma_enable_rx_sets_dmar_and_the_error_interrupt);
+    RUN_TEST(test_dma_enable_tx_sets_only_dmat);
+    RUN_TEST(test_dma_enable_both_sets_both_requests_and_the_error_interrupt);
+    RUN_TEST(test_dma_enable_keeps_the_other_cr3_bits);
+    RUN_TEST(test_dma_enable_twice_is_the_same_as_once);
+    RUN_TEST(test_dma_enable_ignores_bits_that_are_not_requests);
+    RUN_TEST(test_dma_enable_writes_only_cr3);
+    RUN_TEST(test_dma_disable_rx_clears_dmar_and_the_error_interrupt_and_keeps_tx);
+    RUN_TEST(test_dma_disable_tx_clears_dmat_and_keeps_the_error_interrupt_of_rx);
+    RUN_TEST(test_dma_disable_keeps_the_other_cr3_bits_and_ignores_what_is_not_a_request);
+    RUN_TEST(test_dma_disable_of_what_is_not_enabled_changes_nothing);
+    RUN_TEST(test_data_address_is_the_address_of_dr);
+    RUN_TEST(test_data_address_is_dr_at_offset_4_of_the_usart);
+    RUN_TEST(test_reset_switches_the_dma_requests_off);
+}
+
 int main(void) {
     UNITY_BEGIN();
 
@@ -820,6 +965,7 @@ int main(void) {
     RUN_TEST(test_init_failure_leaves_the_handle_alone);
     RUN_TEST(test_init_null_arguments_touch_nothing);
     RUN_TEST(test_reset_switches_everything_off);
+    run_dma_request_tests();
     RUN_TEST(test_flags_are_the_sr_bits_under_our_names);
     RUN_TEST(test_flags_reports_only_what_is_set);
     RUN_TEST(test_read_data_returns_the_low_byte_of_dr);

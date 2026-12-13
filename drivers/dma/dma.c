@@ -75,6 +75,7 @@ Dma_Result_t dma_init(
     out->controller = controller;
     out->stream = stream;
     out->index = index;
+    out->config = *config;
 
     return RESULT_OK(DMA_OP_INIT);
 }
@@ -122,6 +123,10 @@ Dma_Result_t dma_stop(Dma_t *dma) {
     }
 
     return RESULT_OK(DMA_OP_STOP);
+}
+
+bool dma_is_running(const Dma_t *dma) {
+    return dma != nullptr && dma->stream != nullptr && (dma->stream->CR & DMA_SxCR_EN) != 0u;
 }
 
 uint16_t dma_remaining(const Dma_t *dma) {

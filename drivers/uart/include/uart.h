@@ -65,6 +65,13 @@ typedef enum : uint32_t {
     UART_IRQ_TC = USART_CR1_TCIE_Msk,
 } UART_IRQ;
 
+// The DMA requests of CR3: with one set, the USART asks a DMA stream for the byte (RX) or for
+// the next one to send (TX) instead of raising RXNE / TXE for the CPU.
+typedef enum : uint32_t {
+    UART_DMA_RX = USART_CR3_DMAR_Msk,
+    UART_DMA_TX = USART_CR3_DMAT_Msk,
+} UART_DMA;
+
 // Register level only: which USART, how it was configured. No buffers, no counters.
 typedef struct {
     USART_TypeDef *regs;
@@ -104,6 +111,24 @@ void uart_irq_disable(Uart_t *uart, UART_IRQ irq);
 
 [[nodiscard]]
 bool uart_irq_enabled(const Uart_t *uart, UART_IRQ irq);
+
+// ---- what a DMA stream needs ----
+
+// Turns on the DMA requests in `requests` (a set of UART_DMA) and leaves the rest of CR3 alone.
+//
+// Asking for UART_DMA_RX also sets EIE. With DMA reading the data register, the error flags
+// (framing, noise, overrun) raise no interrupt on their own any more: only EIE brings it back,
+// and without it the error counters of whoever listens stay at zero while the line is noisy.
+// So EIE is part of receiving by DMA, and uart_dma_disable(UART_DMA_RX) takes it away again.
+// Bits that are not a UART_DMA request are ignored.
+void uart_dma_enable(Uart_t *uart, UART_DMA requests);
+
+// Turns off the DMA requests in `requests`, and with RX the error interrupt that came with it.
+void uart_dma_disable(Uart_t *uart, UART_DMA requests);
+
+// The address of the data register: the peripheral address a DMA stream moves bytes to and from.
+[[nodiscard]]
+uintptr_t uart_data_address(const Uart_t *uart);
 
 // Waits until the last byte has left the shift register (TC). UART_ERR_TIMEOUT otherwise.
 [[nodiscard]]
