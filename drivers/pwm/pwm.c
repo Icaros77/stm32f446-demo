@@ -39,7 +39,7 @@ PWM_STATUS pwm_calc_timing(
     PWM_Timing *timing
 ) {
 
-    if (config == NULL || timing == NULL) {
+    if (config == nullptr || timing == nullptr) {
         return PWM_ERR_NULL;
     }
 
@@ -90,7 +90,7 @@ PWM_STATUS pwm_init(
     const PWM_Config *config,
     const uint32_t timer_clock_hz
 ) {
-    if (out == NULL || timer == NULL || config == NULL) {
+    if (out == nullptr || timer == nullptr || config == nullptr) {
         return PWM_ERR_NULL;
     }
 
@@ -106,7 +106,7 @@ PWM_STATUS pwm_init(
 
     volatile uint32_t *reg = pwm_ccr(timer, channel);
 
-    if (reg == NULL) {
+    if (reg == nullptr) {
         return PWM_ERR_CHANNEL;
     }
 
@@ -146,7 +146,7 @@ PWM_STATUS pwm_init(
 [[nodiscard]]
 PWM_STATUS pwm_set_pulse_ticks(const Pwm_t *pwm, const uint32_t ticks) {
 
-    if (pwm == NULL || pwm->inner == NULL) {
+    if (pwm == nullptr || pwm->inner == nullptr) {
         return PWM_ERR_NULL;
     }
 
@@ -156,7 +156,7 @@ PWM_STATUS pwm_set_pulse_ticks(const Pwm_t *pwm, const uint32_t ticks) {
 
     volatile uint32_t *reg = pwm_ccr(pwm->inner, pwm->channel);
 
-    if (reg == NULL) {
+    if (reg == nullptr) {
         return PWM_ERR_CHANNEL;
     }
 

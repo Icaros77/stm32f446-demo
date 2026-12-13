@@ -2,8 +2,8 @@
 // Created by ateco on 24/11/2026.
 //
 
-#ifndef C_TUT_APP_H
-#define C_TUT_APP_H
+#ifndef BLINK_APP_H
+#define BLINK_APP_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -43,6 +43,7 @@ APP_STATUS app_init(App_t *out, I2c_t *bus, Pwm_t *pwm, Serial_t *serial);
 // One pass of the main loop. `now_ms` comes from the caller, so the 50 ms rhythm can be tested
 // without a clock. A failed read or a failed servo move skips that round, the next one tries
 // again. Returns true if a received byte was echoed.
+[[nodiscard]]
 bool app_step(App_t *app, uint32_t now_ms);
 
 // ---- pure helpers, tested on their own ----
@@ -61,4 +62,4 @@ size_t app_format_accel_line(
 [[nodiscard]]
 uint16_t app_tilt_to_angle(int32_t mg);
 
-#endif //C_TUT_APP_H
+#endif //BLINK_APP_H

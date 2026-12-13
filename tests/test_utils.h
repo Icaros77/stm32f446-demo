@@ -2,8 +2,8 @@
 // Created by ateco on 24/11/2026.
 //
 
-#ifndef C_TUT_TEST_UTILS_H
-#define C_TUT_TEST_UTILS_H
+#ifndef BLINK_TEST_UTILS_H
+#define BLINK_TEST_UTILS_H
 
 
 #include <stdint.h>
@@ -78,4 +78,4 @@
       } while (0)
 
 
-#endif //C_TUT_TEST_UTILS_H
+#endif //BLINK_TEST_UTILS_H

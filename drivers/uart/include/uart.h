@@ -109,6 +109,7 @@ bool uart_irq_enabled(const Uart_t *uart, UART_IRQ irq);
 [[nodiscard]]
 Uart_Result_t uart_wait_tx_complete(const Uart_t *uart, uint32_t countdown);
 
+[[nodiscard]]
 uint32_t uart_calc_brr(uint32_t f_clk, uint32_t baud);
 
 #define UART2_CONFIG_WITH_BAUD_RATE(baud) ((UART_CONFIG) { \

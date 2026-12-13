@@ -2,8 +2,8 @@
 // Created by ateco on 24/11/2026.
 //
 
-#ifndef C_TUT_I_ASSERT_H
-#define C_TUT_I_ASSERT_H
+#ifndef BLINK_I_ASSERT_H
+#define BLINK_I_ASSERT_H
 
 [[noreturn]]
 void assert_failed(const char *file, int line);
@@ -15,4 +15,4 @@ void assert_failed(const char *file, int line);
         }                                       \
     } while(0)
 
-#endif //C_TUT_I_ASSERT_H
+#endif //BLINK_I_ASSERT_H

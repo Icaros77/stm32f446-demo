@@ -149,7 +149,7 @@ I2C_TIMING_STATUS i2c_calc_timing(
     I2C_Timing *out
 ) {
 
-    if (config == NULL || out == NULL) {
+    if (config == nullptr || out == nullptr) {
         return I2C_TIMING_NULL;
     }
 
@@ -208,7 +208,7 @@ I2C_STATUS i2c_init(
     const I2C_Config *config,
     uint32_t pclk_hz
 ) {
-    if (bus == NULL || i2c == NULL || config == NULL) {
+    if (bus == nullptr || i2c == nullptr || config == nullptr) {
         return I2C_ERR_ARG;
     }
 
@@ -250,11 +250,11 @@ I2C_STATUS i2c_write_reg(
     size_t len
 ) {
 
-    if (bus == NULL || bus->inner == NULL) {
+    if (bus == nullptr || bus->inner == nullptr) {
         return I2C_ERR_ARG;
     }
 
-    if (len > 0 && data == NULL) {
+    if (len > 0 && data == nullptr) {
         return I2C_ERR_ARG;
     }
 
@@ -327,7 +327,7 @@ I2C_STATUS i2c_read_regs(
     size_t len
 ) {
 
-    if (bus == NULL || bus->inner == NULL || buf == NULL) {
+    if (bus == nullptr || bus->inner == nullptr || buf == nullptr) {
         return I2C_ERR_ARG;
     }
 

@@ -128,8 +128,8 @@ static void test_app_version_can_be_anything(void) {
 // ---- NULL and flash regions too small to even hold a header ----
 
 static void test_null_base(void) {
-    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_validate(NULL, BUF_SIZE));
-    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_validate(NULL, 0u));
+    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_validate(nullptr, BUF_SIZE));
+    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_validate(nullptr, 0u));
 }
 
 static void test_region_too_small_for_the_header_is_rejected_without_reading_it(void) {
@@ -496,11 +496,11 @@ static void test_entry_from_an_image_at_an_odd_address(void) {
 static void test_entry_null_arguments(void) {
     Image_Entry entry = sentinel_entry();
 
-    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(NULL, BUF_SIZE, &entry));
+    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(nullptr, BUF_SIZE, &entry));
     assert_entry_untouched(&entry);
 
-    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(img, BUF_SIZE, NULL));
-    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(NULL, BUF_SIZE, NULL));
+    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(img, BUF_SIZE, nullptr));
+    TEST_ASSERT_EQUAL(IMAGE_ERR_NULL, image_get_entry(nullptr, BUF_SIZE, nullptr));
 }
 
 // every failing image must report the same status as image_validate and leave *out alone

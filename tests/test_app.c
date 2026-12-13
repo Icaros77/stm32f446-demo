@@ -400,8 +400,8 @@ static void test_format_line_worst_case_one_byte_short_returns_zero(void) {
 static void test_format_line_null_arguments_return_zero(void) {
     Mpu6050_AccelMg mg = {1, 2, 3};
 
-    TEST_ASSERT_EQUAL_UINT32(0, app_format_accel_line(NULL, line, sizeof line));
-    TEST_ASSERT_EQUAL_UINT32(0, app_format_accel_line(&mg, NULL, sizeof line));
+    TEST_ASSERT_EQUAL_UINT32(0, app_format_accel_line(nullptr, line, sizeof line));
+    TEST_ASSERT_EQUAL_UINT32(0, app_format_accel_line(&mg, nullptr, sizeof line));
 }
 
 // ---- app_tilt_to_angle: +-1000 mg (a full 90 degree tilt) onto 0..180 degrees ----

@@ -56,14 +56,14 @@ static void uart_shutdown_before_boot(void *ctx) {
     NVIC_ClearPendingIRQ(USART2_IRQn);
 }
 
-static void log(const ProtocolPollEventResult_t *result) {
+static void report_poll_event(const ProtocolPollEventResult_t *result) {
     (void)result;
 
 
 }
 
 [[noreturn]]
-int main() {
+int main(void) {
 
     RCC_Clocks clocks;
 
@@ -146,7 +146,7 @@ int main() {
             case PROTOCOL_EVENT_IDLE: continue;
             case PROTOCOL_EVENT_ERR_NULL:
             case PROTOCOL_EVENT_ERR_FRAME:
-            case PROTOCOL_EVENT_HANDLER_FAILED: log(&result); // tmp
+            case PROTOCOL_EVENT_HANDLER_FAILED: report_poll_event(&result); // tmp
         }
     }
 }

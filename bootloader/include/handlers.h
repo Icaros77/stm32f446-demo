@@ -26,6 +26,7 @@ typedef struct {
     Hook_t before_boot;
 } Bootloader_Ctx;
 
+[[nodiscard]]
 HANDLER_STATUS bootloader_handlers_init(Bootloader_Ctx *ctx, Protocol_Handlers *out);
 
 #endif //BLINK_HANDLERS_H

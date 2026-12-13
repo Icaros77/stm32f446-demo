@@ -356,9 +356,9 @@ void test_init_with_null_arguments_returns_arg_and_touches_nothing(void) {
     I2c_t b = {0};
     I2C_TypeDef zero = {0};
 
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(NULL, &fake, &cfg, 45000000u));
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(&b, NULL, &cfg, 45000000u));
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(&b, &fake, NULL, 45000000u));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(nullptr, &fake, &cfg, 45000000u));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(&b, nullptr, &cfg, 45000000u));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_init(&b, &fake, nullptr, 45000000u));
 
     TEST_ASSERT_EQUAL_MEMORY(&zero, &fake, sizeof fake);
     TEST_ASSERT_NULL(b.inner);
@@ -418,7 +418,7 @@ void test_write_one_byte_wakes_the_mpu6050(void) {
 void test_write_zero_bytes_sends_only_the_register_and_data_may_be_null(void) {
     script_write(0);
 
-    TEST_ASSERT_EQUAL_INT(I2C_OK, i2c_write_reg(&bus, SLAVE, REG, NULL, 0));
+    TEST_ASSERT_EQUAL_INT(I2C_OK, i2c_write_reg(&bus, SLAVE, REG, nullptr, 0));
 
     expect_script_used_up();
     expect_dr(3, REG);                      // the register byte, written right after ADDR
@@ -428,7 +428,7 @@ void test_write_zero_bytes_sends_only_the_register_and_data_may_be_null(void) {
 void test_write_address_0x7f_is_accepted_and_shifted(void) {
     script_write(0);
 
-    TEST_ASSERT_EQUAL_INT(I2C_OK, i2c_write_reg(&bus, 0x7Fu, REG, NULL, 0));
+    TEST_ASSERT_EQUAL_INT(I2C_OK, i2c_write_reg(&bus, 0x7Fu, REG, nullptr, 0));
 
     expect_dr(2, 0xFEu);
 }
@@ -438,10 +438,10 @@ void test_write_bad_arguments_return_arg_and_do_nothing(void) {
     I2c_t uninitialised = {0};
     I2C_TypeDef zero = {0};
 
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(NULL, SLAVE, REG, data, 1));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(nullptr, SLAVE, REG, data, 1));
     TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(&uninitialised, SLAVE, REG, data, 1));
     TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(&bus, 0x80u, REG, data, 1));
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(&bus, SLAVE, REG, NULL, 1));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_write_reg(&bus, SLAVE, REG, nullptr, 1));
 
     expect_script_used_up();                // n_script is 0: no wait was made
     TEST_ASSERT_EQUAL_MEMORY(&zero, &fake, sizeof fake);
@@ -627,10 +627,10 @@ void test_read_bad_arguments_return_arg_and_do_nothing(void) {
     I2c_t uninitialised = {0};
     I2C_TypeDef zero = {0};
 
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(NULL, SLAVE, REG, buf, 2));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(nullptr, SLAVE, REG, buf, 2));
     TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(&uninitialised, SLAVE, REG, buf, 2));
     TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(&bus, 0x80u, REG, buf, 2));
-    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(&bus, SLAVE, REG, NULL, 2));
+    TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(&bus, SLAVE, REG, nullptr, 2));
     TEST_ASSERT_EQUAL_INT(I2C_ERR_ARG, i2c_read_regs(&bus, SLAVE, REG, buf, 0));
 
     expect_script_used_up();

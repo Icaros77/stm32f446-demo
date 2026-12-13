@@ -10,7 +10,7 @@
 [[nodiscard]]
 SERVO_STATUS servo_init(Pwm_t *pwm, const Servo_Config *config, Servo_t *out) {
 
-    if (pwm == NULL || pwm->inner == NULL || config == NULL || out == NULL) {
+    if (pwm == nullptr || pwm->inner == nullptr || config == nullptr || out == nullptr) {
         return SERVO_ERR_NULL;
     }
 
@@ -32,7 +32,7 @@ SERVO_STATUS servo_init(Pwm_t *pwm, const Servo_Config *config, Servo_t *out) {
 [[nodiscard]]
 SERVO_STATUS servo_set_angle(const Servo_t *servo, int16_t angle) {
 
-    if (servo == NULL || servo->pwm == NULL || servo->pwm->inner == NULL) {
+    if (servo == nullptr || servo->pwm == nullptr || servo->pwm->inner == nullptr) {
         return SERVO_ERR_NULL;
     }
 

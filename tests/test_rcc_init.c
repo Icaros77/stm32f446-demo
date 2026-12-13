@@ -418,11 +418,11 @@ void test_init_rejects_null_arguments(void) {
     RCC_Config cfg = RCC_CONFIG_180MHZ;
     RCC_Clocks c = SENTINEL;
 
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(NULL, &flash, &pwr, &cfg, &c));
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, NULL, &pwr, &cfg, &c));
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, NULL, &cfg, &c));
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, &pwr, NULL, &c));
-    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, &pwr, &cfg, NULL));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(nullptr, &flash, &pwr, &cfg, &c));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, nullptr, &pwr, &cfg, &c));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, nullptr, &cfg, &c));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, &pwr, nullptr, &c));
+    TEST_ASSERT_EQUAL_INT(RCC_CONFIG_INVALID, rcc_clock_init(&rcc, &flash, &pwr, &cfg, nullptr));
 
     expect_registers_untouched();
     expect_out_untouched(&c);

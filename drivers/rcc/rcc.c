@@ -41,7 +41,7 @@ bool rcc_clocks_read(const RCC_TypeDef *rcc, const uint32_t hse_hz, RCC_Clocks *
     static const uint16_t ahb_div[16] = {1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 8, 16, 64, 128, 256, 512};
     static const uint8_t apb_div[8] = {1, 1, 1, 1, 2, 4, 8, 16};
 
-    if (rcc == NULL || out == NULL) {
+    if (rcc == nullptr || out == nullptr) {
         return false;
     }
 
@@ -91,7 +91,7 @@ bool rcc_clocks_read(const RCC_TypeDef *rcc, const uint32_t hse_hz, RCC_Clocks *
 
 RCC_CONFIG_STATUS rcc_config_verify(const RCC_Config *config, RCC_Clocks *out) {
 
-    if (config == NULL || out == NULL) {
+    if (config == nullptr || out == nullptr) {
         return RCC_CONFIG_NULL;
     }
 
@@ -200,7 +200,7 @@ RCC_INIT_STATUS_CODE rcc_clock_init(
     const RCC_Config *config,
     RCC_Clocks *out
 ) {
-    if (rcc == NULL || flash == NULL || pwr == NULL || config == NULL || out == NULL) {
+    if (rcc == nullptr || flash == nullptr || pwr == nullptr || config == nullptr || out == nullptr) {
         return RCC_CONFIG_INVALID;
     }
 

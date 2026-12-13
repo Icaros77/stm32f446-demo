@@ -255,23 +255,23 @@ void test_timing_rounding_property_over_a_sweep(void) {
 }
 
 /* ---------------------------------------------------------------- */
-/* NULL and precedence of the checks                                  */
+/* nullptr and precedence of the checks                                  */
 /* ---------------------------------------------------------------- */
 
 void test_timing_null_config_is_rejected(void) {
     I2C_Timing t = SENTINEL;
-    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(45000000u, NULL, &t));
+    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(45000000u, nullptr, &t));
     TEST_ASSERT_EQUAL_HEX32(0xAAAAAAAAu, t.freq_mhz);
 }
 
 void test_timing_null_out_is_rejected(void) {
     I2C_Config cfg = { .scl_hz = 100000u };
-    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(45000000u, &cfg, NULL));
+    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(45000000u, &cfg, nullptr));
 }
 
 void test_timing_null_is_checked_before_everything_else(void) {
     I2C_Timing t = SENTINEL;
-    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(1500000u, NULL, &t));
+    TEST_ASSERT_EQUAL_INT(I2C_TIMING_NULL, i2c_calc_timing(1500000u, nullptr, &t));
 }
 
 void test_timing_whole_mhz_is_checked_before_the_range(void) {

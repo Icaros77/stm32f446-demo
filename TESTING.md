@@ -52,9 +52,12 @@ cmake --build build-tests
 
 ## 2. Run through CTest
 
-CTest knows every program by the name given in `add_unity_test`
-(`gpio`, `app`, `rcc`, `rcc_waits`, `rcc_clocks`, `rcc_config`, `fault`,
-`uart`, `uart_irq`, `uart_tx`, `i2c_timing`, `ring_buffer`). Run from the build directory:
+CTest knows every program by the name given in `add_unity_test`. `ctest -N` lists them:
+the C tests (`gpio`, `board`, `app`, `systick`, `rcc`, `rcc_waits`, `rcc_clocks`,
+`rcc_config`, `rcc_init`, `fault`, `uart`, `serial`, `serial_rx`, `serial_tx`, `i2c_timing`,
+`i2c_master`, `ring_buffer`, `mpu6050`, `pwm`, `servo`, `common_format`, `crc32`, `image`,
+`flash`, `app_flash`, `protocol`, `handlers`) and the tests of the upload tools
+(`upload_script`, `cli_build`, `cli_unit`, `cli_vs_sim`). Run from the build directory:
 
 ```bash
 cd build-tests
@@ -63,13 +66,13 @@ ctest --output-on-failure              # print the output of the ones that fail
 ctest -R rcc_config                    # only this one
 ctest -R "rcc_config|rcc_clocks"       # two of them
 ctest -R '^uart$'                      # exact name (see the note below)
-ctest -V -R uart_tx                    # verbose: every test line
+ctest -V -R serial_tx                    # verbose: every test line
 ctest --rerun-failed --output-on-failure   # only what failed last time
 ```
 
 `-R` takes a regular expression, so it matches substrings:
 
-- `-R uart` runs `uart`, `uart_irq` and `uart_tx`.
+- `-R serial` runs `serial`, `serial_rx` and `serial_tx`.
 - `-R rcc` runs `rcc`, `rcc_waits`, `rcc_clocks` and `rcc_config`.
 - Anchor it (`'^uart$'`) to run exactly one.
 

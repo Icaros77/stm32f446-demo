@@ -76,6 +76,7 @@ size_t serial_read(Serial_t *serial, uint8_t *buf, size_t len);
 
 // Queues what fits, up to `len`, and starts sending. Returns the number of bytes queued;
 // less than `len` means the transmit ring is full, and the rest was not queued.
+[[nodiscard]]
 size_t serial_write(Serial_t *serial, const uint8_t *data, size_t len);
 
 // A snapshot of the counters.
