@@ -96,3 +96,12 @@ bool adc_temperature_mdegc(
 int32_t adc_temperature_datasheet_mdegc(const uint32_t sense_mv) {
     return ADC_TEMP_V25_MDEGC + ((int32_t)sense_mv - ADC_TEMP_V25_MV) * ADC_TEMP_MDEGC_PER_MV;
 }
+
+Adc_Factory_t adc_factory_read(void) {
+
+    return (Adc_Factory_t){
+        .vrefint_cal = *(const volatile uint16_t *)ADC_VREFINT_CAL_ADDRESS,
+        .ts_cal1 = *(const volatile uint16_t *)ADC_TS_CAL1_ADDRESS,
+        .ts_cal2 = *(const volatile uint16_t *)ADC_TS_CAL2_ADDRESS,
+    };
+}

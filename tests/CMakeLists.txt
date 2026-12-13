@@ -66,11 +66,11 @@ add_unity_test(gpio
 )
 
 add_unity_test(board
-        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_adc1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
         INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
         ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
-        ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include
-        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 uart_dma_init
+        ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include ${FW}/drivers/adc/include
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 uart_dma_init rcc_enable_adc1 gpio_set_analog adc_common_init adc_init adc_sample_time
 )
 
 add_unity_test(app
@@ -179,6 +179,13 @@ add_unity_test(adc
 add_unity_test(adc_units
         SOURCES ${FW}/drivers/adc/adc_units.c
         INCLUDES ${FW}/drivers/adc/include
+)
+
+# adc_monitor on the real adc_units; the adc itself (convert, the internal switches) is a scripted fake
+add_unity_test(adc_monitor
+        SOURCES ${FW}/app/adc_monitor.c ${FW}/drivers/adc/adc_units.c ${FW}/common/common.c
+        INCLUDES ${FW}/app/include ${FW}/drivers/adc/include ${FW}/common/include
+        WRAPS adc_convert adc_internal_select
 )
 
 add_unity_test(ring_buffer

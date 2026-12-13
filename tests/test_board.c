@@ -6,6 +6,7 @@
 #include "unity.h"
 #include "stm32f4xx.h"
 #include "board_button.h"
+#include "board_adc1.h"
 #include "board_clock.h"
 #include "board_dma1.h"
 #include "board_fail.h"
@@ -31,6 +32,7 @@ typedef enum {
     EV_MCO1, EV_CLOCK_INIT, EV_SYSTICK_INIT,
     EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
     EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT, EV_UART_DMA_INIT,
+    EV_RCC_ADC1, EV_GPIO_ANALOG, EV_ADC_COMMON_INIT, EV_ADC_INIT, EV_ADC_SAMPLE_TIME,
     EV_NVIC_ENABLE,
 } EV;
 
@@ -66,6 +68,11 @@ static I2C_STATUS i2c_result;
 static PWM_STATUS pwm_result;
 static Dma_Result_t dma_result;
 static Uart_Dma_Result_t uart_dma_result;
+static Adc_Result_t adc_common_result;
+static Adc_Result_t adc_init_result;
+static Adc_Result_t adc_sample_result;
+static uint32_t adc_sample_calls_before_failing;     // the Nth adc_sample_time answers adc_sample_result
+static uint32_t adc_sample_calls;
 static Dma_Config seen_stream_config[8];     // what dma_init was given, by stream
 static const void *seen_pair_uart;
 static const void *seen_pair_rx;
@@ -169,6 +176,37 @@ Uart_Dma_Result_t __wrap_uart_dma_init(Uart_Dma_t *out, Uart_t *uart, Dma_t *rx,
     return uart_dma_result;
 }
 
+void __wrap_rcc_enable_adc1(RCC_TypeDef *rcc) { record(EV_RCC_ADC1, rcc, 0u, 0u); }
+void __wrap_gpio_set_analog(GPIO_TypeDef *port, const uint32_t pin) { record(EV_GPIO_ANALOG, port, pin, 0u); }
+
+Adc_Result_t __wrap_adc_common_init(ADC_Common_TypeDef *common, const ADC_PRESCALER prescaler, const uint32_t pclk2_hz) {
+    record(EV_ADC_COMMON_INIT, common, (uint32_t)prescaler, pclk2_hz);
+    return adc_common_result;
+}
+
+// acts like the real one on success, so what board copies out can be looked at
+Adc_Result_t __wrap_adc_init(
+    Adc_t *out, ADC_TypeDef *regs, ADC_Common_TypeDef *common, const Adc_Config *config, const uint32_t pclk2_hz
+) {
+    record(EV_ADC_INIT, regs, (uint32_t)config->resolution, pclk2_hz);
+
+    if (adc_init_result.status == ADC_OK) {
+        *out = (Adc_t){.regs = regs, .common = common, .pclk2_hz = pclk2_hz, .config = *config};
+    }
+
+    return adc_init_result;
+}
+
+Adc_Result_t __wrap_adc_sample_time(Adc_t *adc, const uint8_t channel, const ADC_SAMPLE_TIME time) {
+    record(EV_ADC_SAMPLE_TIME, adc->regs, channel, (uint32_t)time);
+
+    if (adc_sample_calls++ == adc_sample_calls_before_failing) {
+        return adc_sample_result;
+    }
+
+    return (Adc_Result_t){.status = ADC_OK};
+}
+
 void NVIC_EnableIRQ(const IRQn_Type irq) { record(EV_NVIC_ENABLE, nullptr, (uint32_t)irq, 0u); }
 void NVIC_DisableIRQ(const IRQn_Type irq) { (void)irq; }
 void NVIC_ClearPendingIRQ(const IRQn_Type irq) { (void)irq; }
@@ -185,6 +223,11 @@ void setUp(void) {
     pwm_result = PWM_OK;
     dma_result = (Dma_Result_t){.status = DMA_OK};
     uart_dma_result = (Uart_Dma_Result_t){.status = UART_DMA_OK};
+    adc_common_result = (Adc_Result_t){.status = ADC_OK};
+    adc_init_result = (Adc_Result_t){.status = ADC_OK};
+    adc_sample_result = (Adc_Result_t){.status = ADC_OK};
+    adc_sample_calls_before_failing = 0xFFFFFFFFu;
+    adc_sample_calls = 0u;
     memset(seen_stream_config, 0, sizeof seen_stream_config);
     seen_pair_uart = seen_pair_rx = seen_pair_tx = nullptr;
     seen_controller = nullptr;
@@ -201,6 +244,7 @@ void tearDown(void) {
     board_usart2_release();
     board_i2c1_release();
     board_pwm_release();
+    board_adc1_release();
     for (uint8_t stream = 0u; stream < 8u; stream++) {
         board_dma1_stream_release(stream);
     }
@@ -1009,6 +1053,290 @@ static void run_usart2_dma_tests(void) {
     RUN_TEST(test_usart2_dma_release_of_null_changes_nothing);
 }
 
+/* ---- adc1: the pins of the channels it is given, the divider, the sampling times ---- */
+
+// the potentiometer of this Nucleo, as an application would ask for it: PA1, a high impedance source
+static const Board_Adc_Channel pot_channel[] = {{.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES}};
+
+static Board_Adc1_Config adc1_config(const Board_Adc_Channel *channels, const uint8_t channel_count) {
+    return (Board_Adc1_Config){
+        .adc = {.resolution = ADC_RES_12BIT},
+        .prescaler = ADC_PRESCALER_DIV4,
+        .channels = channels,
+        .channel_count = channel_count,
+    };
+}
+
+void test_adc1_init_is_the_adc_clock_then_the_pin_then_the_divider_then_the_adc_then_the_sampling_times(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(6u, (uint32_t)count);
+    expect(0, EV_RCC_ADC1, RCC, 0u, 0u);
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ANALOG, GPIOA, 1u, 0u);
+    expect(3, EV_ADC_COMMON_INIT, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(4, EV_ADC_INIT, ADC1, ADC_RES_12BIT, 90000000u);
+    expect(5, EV_ADC_SAMPLE_TIME, ADC1, 1u, ADC_SAMPLE_144_CYCLES);
+}
+
+void test_adc1_init_passes_the_callers_resolution_divider_and_apb2_clock_on(void) {
+    Adc_t adc;
+    Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    config.adc.resolution = ADC_RES_8BIT;
+    config.prescaler = ADC_PRESCALER_DIV6;
+    clocks.apb2_hz = 72000000u;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    expect(3, EV_ADC_COMMON_INIT, ADC, ADC_PRESCALER_DIV6, 72000000u);
+    expect(4, EV_ADC_INIT, ADC1, ADC_RES_8BIT, 72000000u);
+}
+
+void test_adc1_init_hands_back_the_handle_for_adc1_and_the_shared_block(void) {
+    Adc_t adc = {0};
+    Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    config.adc.resolution = ADC_RES_10BIT;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_PTR(ADC1, adc.regs);
+    TEST_ASSERT_EQUAL_PTR(ADC, adc.common);
+    TEST_ASSERT_EQUAL(ADC_RES_10BIT, adc.config.resolution);
+}
+
+// where each of the 16 pin channels is: IN0..IN7 PA0..PA7, IN8 and IN9 PB0 and PB1, IN10..IN15 PC0..PC5
+void test_adc1_every_pin_channel_goes_to_its_port_and_pin(void) {
+    GPIO_TypeDef *const port[16] = {GPIOA, GPIOA, GPIOA, GPIOA, GPIOA, GPIOA, GPIOA, GPIOA,
+                                    GPIOB, GPIOB, GPIOC, GPIOC, GPIOC, GPIOC, GPIOC, GPIOC};
+    const uint32_t pin[16] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 0u, 1u, 0u, 1u, 2u, 3u, 4u, 5u};
+    const EV clock[16] = {EV_RCC_GPIOA, EV_RCC_GPIOA, EV_RCC_GPIOA, EV_RCC_GPIOA, EV_RCC_GPIOA, EV_RCC_GPIOA,
+                          EV_RCC_GPIOA, EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_GPIOC,
+                          EV_RCC_GPIOC, EV_RCC_GPIOC, EV_RCC_GPIOC, EV_RCC_GPIOC};
+
+    for (uint8_t channel = 0u; channel < 16u; channel++) {
+        Adc_t adc;
+        const Board_Adc_Channel one[] = {{.channel = channel, .sample_time = ADC_SAMPLE_15_CYCLES}};
+        const Board_Adc1_Config config = adc1_config(one, 1u);
+        count = 0u;
+
+        TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+        expect(1, clock[channel], RCC, 0u, 0u);
+        expect(2, EV_GPIO_ANALOG, port[channel], pin[channel], 0u);
+        expect(5, EV_ADC_SAMPLE_TIME, ADC1, channel, ADC_SAMPLE_15_CYCLES);
+        board_adc1_release();
+    }
+}
+
+void test_adc1_several_channels_get_their_pins_first_then_the_divider_then_their_own_sampling_times(void) {
+    Adc_t adc;
+    const Board_Adc_Channel channels[] = {
+        {.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES},
+        {.channel = 8u, .sample_time = ADC_SAMPLE_15_CYCLES},
+    };
+    const Board_Adc1_Config config = adc1_config(channels, 2u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(9u, (uint32_t)count);
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ANALOG, GPIOA, 1u, 0u);
+    expect(3, EV_RCC_GPIOB, RCC, 0u, 0u);
+    expect(4, EV_GPIO_ANALOG, GPIOB, 0u, 0u);
+    expect(5, EV_ADC_COMMON_INIT, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(6, EV_ADC_INIT, ADC1, ADC_RES_12BIT, 90000000u);
+    expect(7, EV_ADC_SAMPLE_TIME, ADC1, 1u, ADC_SAMPLE_144_CYCLES);
+    expect(8, EV_ADC_SAMPLE_TIME, ADC1, 8u, ADC_SAMPLE_15_CYCLES);
+}
+
+void test_adc1_internal_channels_have_no_pin_and_only_a_sampling_time(void) {
+    Adc_t adc;
+    const Board_Adc_Channel channels[] = {
+        {.channel = 17u, .sample_time = ADC_SAMPLE_480_CYCLES},
+        {.channel = 18u, .sample_time = ADC_SAMPLE_480_CYCLES},
+    };
+    const Board_Adc1_Config config = adc1_config(channels, 2u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(5u, (uint32_t)count);
+    expect(0, EV_RCC_ADC1, RCC, 0u, 0u);
+    expect(1, EV_ADC_COMMON_INIT, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(2, EV_ADC_INIT, ADC1, ADC_RES_12BIT, 90000000u);
+    expect(3, EV_ADC_SAMPLE_TIME, ADC1, 17u, ADC_SAMPLE_480_CYCLES);
+    expect(4, EV_ADC_SAMPLE_TIME, ADC1, 18u, ADC_SAMPLE_480_CYCLES);
+}
+
+void test_adc1_with_no_channels_still_brings_the_adc_up(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(nullptr, 0u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(3u, (uint32_t)count);
+    expect(0, EV_RCC_ADC1, RCC, 0u, 0u);
+    expect(1, EV_ADC_COMMON_INIT, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(2, EV_ADC_INIT, ADC1, ADC_RES_12BIT, 90000000u);
+}
+
+void test_adc1_init_with_a_channel_this_chip_does_not_have_touches_nothing_and_takes_nothing(void) {
+    const uint8_t missing[] = {16u, 19u, 255u};
+
+    for (size_t i = 0u; i < sizeof missing; i++) {
+        Adc_t adc;
+        const Board_Adc_Channel channels[] = {
+            {.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES},      // a good one first: not even its pin
+            {.channel = missing[i], .sample_time = ADC_SAMPLE_3_CYCLES},
+        };
+        const Board_Adc1_Config config = adc1_config(channels, 2u);
+        count = 0u;
+
+        const Board_Result_t result = board_adc1_init(&adc, &clocks, &config);
+
+        TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, result.status);
+        TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+        TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+    }
+
+    Adc_t adc;
+    const Board_Adc1_Config good = adc1_config(pot_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &good).status);
+}
+
+void test_adc1_init_with_a_count_but_no_channels_fails_with_code_0(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(nullptr, 2u);
+
+    const Board_Result_t result = board_adc1_init(&adc, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, result.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+void test_adc1_init_with_null_arguments_touches_nothing_and_takes_nothing(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+
+    const Board_Result_t no_out = board_adc1_init(nullptr, &clocks, &config);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, no_out.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, no_out.code);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, board_adc1_init(&adc, nullptr, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, board_adc1_init(&adc, &clocks, nullptr).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+}
+
+void test_adc1_init_when_the_divider_is_refused_carries_the_adc_status_and_goes_no_further(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    adc_common_result = (Adc_Result_t){.status = ADC_ERR_CONFIG, .code = 45000000u};
+
+    const Board_Result_t result = board_adc1_init(&adc, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+    TEST_ASSERT_EQUAL_INT(EV_ADC_COMMON_INIT, calls[count - 1u].kind);      // no adc_init after it
+    adc_common_result = (Adc_Result_t){.status = ADC_OK};
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+}
+
+void test_adc1_init_when_the_adc_is_refused_carries_the_adc_status_and_sets_no_sampling_time(void) {
+    Adc_t adc;
+    memset(&adc, 0xA5, sizeof adc);
+    Adc_t before = adc;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    adc_init_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc1_init(&adc, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+    TEST_ASSERT_EQUAL_INT(EV_ADC_INIT, calls[count - 1u].kind);
+    TEST_ASSERT_EQUAL_MEMORY(&before, &adc, sizeof adc);
+    adc_init_result = (Adc_Result_t){.status = ADC_OK};
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+}
+
+// the driver refuses an internal channel's time under the datasheet minimum: board passes that on
+void test_adc1_init_when_a_sampling_time_is_refused_fails_stops_there_leaves_the_output_alone_and_gives_adc1_back(void) {
+    const Board_Adc_Channel channels[] = {
+        {.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES},
+        {.channel = 17u, .sample_time = ADC_SAMPLE_144_CYCLES},     // 6.4 us at 22.5 MHz: too short
+        {.channel = 18u, .sample_time = ADC_SAMPLE_480_CYCLES},
+    };
+    const Board_Adc1_Config config = adc1_config(channels, 3u);
+    adc_sample_result = (Adc_Result_t){.status = ADC_ERR_CONFIG, .code = 225u};
+    adc_sample_calls_before_failing = 1u;
+
+    for (uint32_t failing = 0u; failing < 3u; failing++) {
+        Adc_t adc;
+        memset(&adc, 0xA5, sizeof adc);
+        Adc_t before = adc;
+        adc_sample_calls_before_failing = failing;
+        adc_sample_calls = 0u;
+
+        const Board_Result_t result = board_adc1_init(&adc, &clocks, &config);
+
+        TEST_ASSERT_EQUAL(BOARD_ERR_ADC1, result.status);
+        TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+        TEST_ASSERT_EQUAL_UINT32(failing + 1u, adc_sample_calls);       // the ones after it were not tried
+        TEST_ASSERT_EQUAL_MEMORY(&before, &adc, sizeof adc);
+    }
+
+    adc_sample_calls_before_failing = 0xFFFFFFFFu;
+    Adc_t adc;
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+}
+
+void test_adc1_second_init_is_taken_and_touches_nothing(void) {
+    Adc_t first;
+    Adc_t second;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&first, &clocks, &config).status);
+    count = 0u;
+
+    const Board_Result_t result = board_adc1_init(&second, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_ADC1, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+void test_adc1_can_be_taken_again_after_release(void) {
+    Adc_t adc;
+    const Board_Adc1_Config config = adc1_config(pot_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+
+    board_adc1_release();
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc, &clocks, &config).status);
+}
+
+// the adc1 tests, run from main: keeps main under the size rule
+static void run_adc1_tests(void) {
+    RUN_TEST(test_adc1_init_is_the_adc_clock_then_the_pin_then_the_divider_then_the_adc_then_the_sampling_times);
+    RUN_TEST(test_adc1_init_passes_the_callers_resolution_divider_and_apb2_clock_on);
+    RUN_TEST(test_adc1_init_hands_back_the_handle_for_adc1_and_the_shared_block);
+    RUN_TEST(test_adc1_every_pin_channel_goes_to_its_port_and_pin);
+    RUN_TEST(test_adc1_several_channels_get_their_pins_first_then_the_divider_then_their_own_sampling_times);
+    RUN_TEST(test_adc1_internal_channels_have_no_pin_and_only_a_sampling_time);
+    RUN_TEST(test_adc1_with_no_channels_still_brings_the_adc_up);
+    RUN_TEST(test_adc1_init_with_a_channel_this_chip_does_not_have_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_adc1_init_with_a_count_but_no_channels_fails_with_code_0);
+    RUN_TEST(test_adc1_init_with_null_arguments_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_adc1_init_when_the_divider_is_refused_carries_the_adc_status_and_goes_no_further);
+    RUN_TEST(test_adc1_init_when_the_adc_is_refused_carries_the_adc_status_and_sets_no_sampling_time);
+    RUN_TEST(test_adc1_init_when_a_sampling_time_is_refused_fails_stops_there_leaves_the_output_alone_and_gives_adc1_back);
+    RUN_TEST(test_adc1_second_init_is_taken_and_touches_nothing);
+    RUN_TEST(test_adc1_can_be_taken_again_after_release);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_clock_init_starts_the_180_mhz_clock_and_then_systick_at_hclk);
@@ -1059,6 +1387,7 @@ int main(void) {
     RUN_TEST(test_dma1_release_of_a_stream_out_of_range_changes_nothing);
     RUN_TEST(test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5);
     run_usart2_dma_tests();
+    run_adc1_tests();
 
     return UNITY_END();
 }

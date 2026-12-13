@@ -23,6 +23,7 @@ typedef enum : uint8_t {
     BOARD_ERR_TAKEN,        // the peripheral was already given away; `code` says which
     BOARD_ERR_DMA,
     BOARD_ERR_USART2_DMA,   // pairing USART2 with its streams failed; `code` is the UART_DMA_STATUS
+    BOARD_ERR_ADC1,         // bringing up ADC1 failed; `code` is the ADC_STATUS (0 for bad arguments)
 } BOARD_STATUS;
 
 // Which peripheral a result is about: the `code` of a BOARD_ERR_TAKEN.
@@ -30,6 +31,7 @@ typedef enum : uint8_t {
     BOARD_USART2 = 1u,
     BOARD_I2C1,
     BOARD_TIM2,
+    BOARD_ADC1,
     BOARD_DMA1_STREAM0 = 0x10u,         // the eight streams of DMA1, in order
     BOARD_DMA1_STREAM1,
     BOARD_DMA1_STREAM2,

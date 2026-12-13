@@ -49,13 +49,13 @@ Each layer talks only to the one below it.
   `board_i2c1`, `board_pwm`, ...) so a binary links only what it starts. The bootloader
   never links the I2C or PWM wiring. Board owns no peripheral state: the caller passes in the
   handle to fill. The one thing it remembers is a claim flag for each peripheral with a fixed
-  role (USART2, I2C1, TIM2) and for each DMA1 stream, so a second init answers
+  role (USART2, I2C1, TIM2, ADC1) and for each DMA1 stream, so a second init answers
   `BOARD_ERR_TAKEN` and cannot create a second handle on the same registers. A stream belongs to
   whoever takes it first, which is how two peripherals are stopped from sharing one.
 - **serial** is a byte stream on top of one `Uart_t`: a receive ring, a transmit ring, the
   error counters and the interrupt service routine. It knows no registers (that is `uart`),
   no pins (that is `board`) and no meaning of the bytes (that is the protocol).
-- **app** is the behaviour of the firmware. It takes the handles as parameters and never
+- **app** is the behaviour of the firmware (`app`, and `adc_monitor` for the analog side). It takes the handles as parameters and never
   includes a `board_*.h`.
 - **bootloader** modules (`protocol`, `handlers`, `serial_transport`, `app_flash`) work in
   the same way: they get what they need as arguments.

@@ -65,10 +65,24 @@ The logging layer is postponed on purpose.
       Done and host-tested: `gpio_set_analog`, `rcc_enable_adc1`, `rcc_enable_dma2`, and the
       `adc` driver (one ADC and the shared block: the clock divider with the 36 MHz limit, the
       internal channel switches, a sampling time from a minimum duration, the sequence, a
-      single conversion; 60 tests) and `adc_units` (raw to millivolts, VDDA from VREFINT, the
+      single conversion; 68 tests) and `adc_units` (raw to millivolts, VDDA from VREFINT, the
       battery voltage, the temperature by the factory points and by the datasheet figures;
-      26 tests). Left: `board_adc1` (reads the factory values from ROM), then the scan with
-      DMA.
+      26 tests; `adc_factory_read` is the one function there that reads memory), and
+      `board_adc1`. Board takes a config: the resolution, the divider, and a list of channels
+      with a sampling time each. It knows only the chip's fact of which pin a channel is on
+      (IN0..7 PA0..7, IN8/9 PB0/1, IN10..15 PC0..5) and the claim; what is connected, and for
+      how long it must be sampled, is the caller's. The driver refuses a sampling time under the
+      datasheet minimum for channels 17 and 18, because it gives a wrong reading and no error.
+      The application side is `adc_monitor` (in `app/`, 34 tests): it switches on the
+      temperature sensor and the reference, measures the supply first, and works the
+      potentiometer and the temperature (by the factory points and by the datasheet figures)
+      out against it; the potentiometer's channel is a parameter. `main.c` calls it: the
+      `Board_Adc1_Config` is PA1 at 144 cycles and channels 17 and 18 at 480, and once a second
+      a line `vdda=.. pot=.. temp=.. temp_ds=..` (mV, mV, m degC, m degC) goes out on USART2.
+      The conversions need 64-bit division, so the `adc` library links libgcc (the compiler's
+      runtime, about 0.7 KB; the firmware grew from 10.9 to 14.6 KB at -Os). Left: check it on the board (the supply
+      measured from VREFINT should read near 3300 mV, the temperature near the room's), then
+      the scan with DMA.
       Confirmed against RM0390: the temperature sensor and VBAT share ADC1_IN18 (one at a
       time), and ADC1 is served by DMA2 stream 0 or 4, channel 0, so it needs `board_dma2` and
       `rcc_enable_dma2`, not DMA1. From the datasheet: the ADC clock is 36 MHz at most, so at

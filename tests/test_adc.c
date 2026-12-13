@@ -71,7 +71,7 @@ bool __wrap_common_wait_for(
 void setUp(void) {
     memset(&regs, 0, sizeof regs);
     memset(&common, 0, sizeof common);
-    adc = (Adc_t){.regs = &regs};
+    adc = (Adc_t){.regs = &regs, .common = &common, .pclk2_hz = APB2_HZ};
     wait_result = true;
     wait_calls = 0u;
     wait_reg = nullptr;
@@ -86,7 +86,7 @@ void tearDown(void) {}
 static Adc_Result_t init_adc(const ADC_RESOLUTION resolution) {
     const Adc_Config config = {.resolution = resolution};
 
-    return adc_init(&adc, &regs, &config);
+    return adc_init(&adc, &regs, &common, &config, APB2_HZ);
 }
 
 /* ---- adc_clock_hz and adc_common_init ----------------------------------- */
@@ -160,7 +160,7 @@ void test_common_init_with_null_or_a_divider_that_does_not_exist_fails(void) {
 /* ---- adc_internal_select ------------------------------------------------ */
 
 void test_internal_select_temperature_sets_the_shared_tsvrefe_switch(void) {
-    const Adc_Result_t result = adc_internal_select(&common, ADC_INTERNAL_TEMPERATURE);
+    const Adc_Result_t result = adc_internal_select(&adc, ADC_INTERNAL_TEMPERATURE);
 
     TEST_ASSERT_EQUAL(ADC_OK, result.status);
     TEST_ASSERT_EQUAL(ADC_OP_INTERNAL, result.operation);
@@ -168,25 +168,25 @@ void test_internal_select_temperature_sets_the_shared_tsvrefe_switch(void) {
 }
 
 void test_internal_select_vrefint_sets_the_same_switch(void) {
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_VREFINT).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_VREFINT).status);
 
     TEST_ASSERT_EQUAL_HEX32(CCR_TSVREFE, common.CCR);
 }
 
 void test_internal_select_temperature_and_vrefint_together_need_only_that_switch(void) {
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VREFINT).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VREFINT).status);
 
     TEST_ASSERT_EQUAL_HEX32(CCR_TSVREFE, common.CCR);
 }
 
 void test_internal_select_vbat_sets_vbate(void) {
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_VBAT).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_VBAT).status);
 
     TEST_ASSERT_EQUAL_HEX32(CCR_VBATE, common.CCR);
 }
 
 void test_internal_select_vbat_with_vrefint_sets_both_switches(void) {
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_VBAT | ADC_INTERNAL_VREFINT).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_VBAT | ADC_INTERNAL_VREFINT).status);
 
     TEST_ASSERT_EQUAL_HEX32(CCR_VBATE | CCR_TSVREFE, common.CCR);
 }
@@ -194,7 +194,7 @@ void test_internal_select_vbat_with_vrefint_sets_both_switches(void) {
 void test_internal_select_refuses_temperature_with_vbat_because_both_are_channel_18(void) {
     common.CCR = CCR_TSVREFE;
 
-    const Adc_Result_t result = adc_internal_select(&common, ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VBAT);
+    const Adc_Result_t result = adc_internal_select(&adc, ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VBAT);
 
     TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
     TEST_ASSERT_EQUAL_UINT32(ADC_INTERNAL_TEMPERATURE | ADC_INTERNAL_VBAT, result.code);
@@ -205,7 +205,7 @@ void test_internal_select_refuses_temperature_with_vbat_because_both_are_channel
 void test_internal_select_switches_off_what_is_not_asked_for(void) {
     common.CCR = CCR_TSVREFE;
 
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_VBAT).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_VBAT).status);
 
     TEST_ASSERT_EQUAL_HEX32(CCR_VBATE, common.CCR);                 // the temperature sensor is off now
 }
@@ -213,7 +213,7 @@ void test_internal_select_switches_off_what_is_not_asked_for(void) {
 void test_internal_select_none_switches_both_off(void) {
     common.CCR = CCR_TSVREFE | CCR_VBATE;
 
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_NONE).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_NONE).status);
 
     TEST_ASSERT_EQUAL_HEX32(0u, common.CCR);
 }
@@ -221,19 +221,22 @@ void test_internal_select_none_switches_both_off(void) {
 void test_internal_select_keeps_the_divider(void) {
     common.CCR = 0x00010000u;
 
-    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&common, ADC_INTERNAL_TEMPERATURE).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_internal_select(&adc, ADC_INTERNAL_TEMPERATURE).status);
 
     TEST_ASSERT_EQUAL_HEX32(0x00810000u, common.CCR);
 }
 
 void test_internal_select_with_a_bit_that_is_no_channel_fails_and_writes_nothing(void) {
-    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_internal_select(&common, 0x08u).status);
-    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_internal_select(&common, 0x80u | ADC_INTERNAL_VBAT).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_internal_select(&adc, 0x08u).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_internal_select(&adc, 0x80u | ADC_INTERNAL_VBAT).status);
     TEST_ASSERT_EQUAL_HEX32(0u, common.CCR);
 }
 
-void test_internal_select_with_null_fails(void) {
+void test_internal_select_with_null_or_a_handle_without_the_shared_block_fails(void) {
+    Adc_t without_common = {.regs = &regs};
+
     TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_internal_select(nullptr, ADC_INTERNAL_VBAT).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_internal_select(&without_common, ADC_INTERNAL_VBAT).status);
 }
 
 /* ---- adc_sample_time_for ------------------------------------------------ */
@@ -358,9 +361,11 @@ void test_init_fills_the_handle(void) {
     Adc_t out = {0};
     const Adc_Config config = {.resolution = ADC_RES_10BIT};
 
-    TEST_ASSERT_EQUAL(ADC_OK, adc_init(&out, &regs, &config).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_init(&out, &regs, &common, &config, APB2_HZ).status);
 
     TEST_ASSERT_EQUAL_PTR(&regs, out.regs);
+    TEST_ASSERT_EQUAL_PTR(&common, out.common);
+    TEST_ASSERT_EQUAL_UINT32(APB2_HZ, out.pclk2_hz);
     TEST_ASSERT_EQUAL(ADC_RES_10BIT, out.config.resolution);
 }
 
@@ -380,9 +385,10 @@ void test_init_with_a_resolution_the_chip_does_not_have_fails_and_writes_nothing
 void test_init_with_null_arguments_fails_with_null(void) {
     const Adc_Config config = {.resolution = ADC_RES_12BIT};
 
-    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(nullptr, &regs, &config).status);
-    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(&adc, nullptr, &config).status);
-    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(&adc, &regs, nullptr).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(nullptr, &regs, &common, &config, APB2_HZ).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(&adc, nullptr, &common, &config, APB2_HZ).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(&adc, &regs, nullptr, &config, APB2_HZ).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_init(&adc, &regs, &common, nullptr, APB2_HZ).status);
     TEST_ASSERT_EQUAL_HEX32(0u, regs.CR2);
 }
 
@@ -442,8 +448,102 @@ void test_sample_time_with_a_channel_or_time_that_does_not_exist_fails_and_write
     TEST_ASSERT_EQUAL_HEX32(0u, regs.SMPR2);
 }
 
-void test_sample_time_with_null_fails(void) {
+void test_sample_time_with_null_or_a_handle_without_the_shared_block_fails(void) {
+    Adc_t without_common = {.regs = &regs};
+
     TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_sample_time(nullptr, 0u, ADC_SAMPLE_3_CYCLES).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_sample_time(&without_common, 0u, ADC_SAMPLE_3_CYCLES).status);
+}
+
+/* ---- adc_sample_time: the minimums of the internal channels -------------- */
+
+// the divider as the board sets it: 90 MHz / 4 = 22.5 MHz, so 10 us is 225 cycles
+static void divide_by_4(void) {
+    common.CCR = (uint32_t)ADC_PRESCALER_DIV4 << 16;
+}
+
+void test_sample_time_of_vrefint_under_10_us_fails_and_writes_nothing(void) {
+    divide_by_4();
+
+    const Adc_Result_t result = adc_sample_time(&adc, 17u, ADC_SAMPLE_144_CYCLES);     // 6.4 us
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(225u, result.code);
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.SMPR1);
+}
+
+void test_sample_time_of_the_temperature_sensor_under_10_us_fails_and_writes_nothing(void) {
+    divide_by_4();
+
+    const Adc_Result_t result = adc_sample_time(&adc, 18u, ADC_SAMPLE_144_CYCLES);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(225u, result.code);
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.SMPR1);
+}
+
+void test_sample_time_of_the_internal_channels_at_10_us_or_more_is_accepted(void) {
+    divide_by_4();
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 17u, ADC_SAMPLE_480_CYCLES).status);     // 21.3 us
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 18u, ADC_SAMPLE_480_CYCLES).status);
+
+    TEST_ASSERT_EQUAL_HEX32(0x07E00000u, regs.SMPR1);               // 7 << 21 for channel 17, 7 << 24 for 18
+}
+
+void test_sample_time_minimum_is_exactly_the_datasheet_one_not_a_cycle_less(void) {
+    adc.pclk2_hz = 11200000u;                       // divider 2 (reset value): 5.6 MHz, 56 cycles are exactly 10 us
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_sample_time(&adc, 17u, ADC_SAMPLE_28_CYCLES).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 17u, ADC_SAMPLE_56_CYCLES).status);
+
+    adc.pclk2_hz = 11202000u;                       // 5.601 MHz: 56 cycles are a hair under 10 us, 57 are needed
+
+    const Adc_Result_t result = adc_sample_time(&adc, 17u, ADC_SAMPLE_56_CYCLES);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(57u, result.code);
+}
+
+void test_sample_time_minimum_follows_the_divider_in_the_block_right_now(void) {
+    common.CCR = (uint32_t)ADC_PRESCALER_DIV8 << 16;        // 90 MHz / 8 = 11.25 MHz: 144 cycles are 12.8 us
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 17u, ADC_SAMPLE_144_CYCLES).status);
+
+    divide_by_4();                                          // the same 144 cycles are 6.4 us at 22.5 MHz now
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_sample_time(&adc, 17u, ADC_SAMPLE_144_CYCLES).status);
+}
+
+void test_sample_time_of_a_clock_so_fast_that_even_480_cycles_is_short_fails(void) {
+    adc.pclk2_hz = 100000000u;                      // divider 2 (reset value): 50 MHz, 480 cycles is 9.6 us
+
+    const Adc_Result_t result = adc_sample_time(&adc, 18u, ADC_SAMPLE_480_CYCLES);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(500u, result.code);
+}
+
+void test_sample_time_of_the_other_channels_has_no_minimum(void) {
+    divide_by_4();
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 0u, ADC_SAMPLE_3_CYCLES).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 16u, ADC_SAMPLE_3_CYCLES).status);
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sample_time(&adc, 15u, ADC_SAMPLE_3_CYCLES).status);
+}
+
+void test_adc_init_with_a_zero_apb2_clock_fails_and_writes_nothing(void) {
+    const Adc_Config config = {.resolution = ADC_RES_8BIT};
+    Adc_t out;
+    memset(&out, 0xA5, sizeof out);
+    Adc_t before = out;
+
+    const Adc_Result_t result = adc_init(&out, &regs, &common, &config, 0u);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_MEMORY(&before, &out, sizeof out);
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.CR1);
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.CR2);
 }
 
 /* ---- adc_sequence ------------------------------------------------------- */
@@ -675,7 +775,7 @@ static void run_clock_internal_and_sample_time_tests(void) {
     RUN_TEST(test_internal_select_none_switches_both_off);
     RUN_TEST(test_internal_select_keeps_the_divider);
     RUN_TEST(test_internal_select_with_a_bit_that_is_no_channel_fails_and_writes_nothing);
-    RUN_TEST(test_internal_select_with_null_fails);
+    RUN_TEST(test_internal_select_with_null_or_a_handle_without_the_shared_block_fails);
     RUN_TEST(test_sample_time_for_the_temperature_sensor_at_22_5_mhz_is_480_cycles);
     RUN_TEST(test_sample_time_for_vbat_at_22_5_mhz_is_144_cycles_because_112_falls_just_short);
     RUN_TEST(test_sample_time_for_takes_the_smallest_setting_that_is_long_enough);
@@ -700,7 +800,15 @@ static void run_init_and_channel_tests(void) {
     RUN_TEST(test_sample_time_writes_the_value_not_just_the_bits_of_a_480);
     RUN_TEST(test_sample_time_keeps_the_other_channels_and_replaces_the_old_value);
     RUN_TEST(test_sample_time_with_a_channel_or_time_that_does_not_exist_fails_and_writes_nothing);
-    RUN_TEST(test_sample_time_with_null_fails);
+    RUN_TEST(test_sample_time_with_null_or_a_handle_without_the_shared_block_fails);
+    RUN_TEST(test_sample_time_of_vrefint_under_10_us_fails_and_writes_nothing);
+    RUN_TEST(test_sample_time_of_the_temperature_sensor_under_10_us_fails_and_writes_nothing);
+    RUN_TEST(test_sample_time_of_the_internal_channels_at_10_us_or_more_is_accepted);
+    RUN_TEST(test_sample_time_minimum_is_exactly_the_datasheet_one_not_a_cycle_less);
+    RUN_TEST(test_sample_time_minimum_follows_the_divider_in_the_block_right_now);
+    RUN_TEST(test_sample_time_of_a_clock_so_fast_that_even_480_cycles_is_short_fails);
+    RUN_TEST(test_sample_time_of_the_other_channels_has_no_minimum);
+    RUN_TEST(test_adc_init_with_a_zero_apb2_clock_fails_and_writes_nothing);
     RUN_TEST(test_sequence_of_three_channels_fills_the_low_fields_of_sqr3_and_sets_the_length);
     RUN_TEST(test_sequence_of_one_channel_has_length_zero);
     RUN_TEST(test_sequence_continues_in_sqr2_after_six_conversions);

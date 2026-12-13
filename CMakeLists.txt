@@ -41,7 +41,7 @@ add_subdirectory(app)
 add_subdirectory(boot)
 
 add_executable(firmware startup.c main.c app_image_header.c)
-target_link_libraries(firmware PRIVATE mcu logger common fault board dma flash pwm gpio rcc systick uart serial i2c mpu6050 servo app boot)
+target_link_libraries(firmware PRIVATE mcu logger common fault board dma flash pwm gpio rcc systick uart serial i2c mpu6050 servo app adc_monitor boot)
 
 target_link_options(firmware PRIVATE
         -T${CMAKE_CURRENT_SOURCE_DIR}/f446.ld
