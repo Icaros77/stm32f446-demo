@@ -31,6 +31,11 @@ typedef enum {
 void gpio_set_output(GPIO_TypeDef *port, uint32_t pin);
 void gpio_write(GPIO_TypeDef *port, uint32_t pin, bool on);
 void gpio_set_alternate(GPIO_TypeDef *port, uint32_t pin, uint32_t af);
+
+// Analog mode (MODER = 0b11): the pin is cut off from the digital input and output stages, and
+// the chip disables its pull resistors, so an ADC or DAC sees the pin and nothing else. Leaves
+// every other pin, and every other register, alone.
+void gpio_set_analog(GPIO_TypeDef *port, uint32_t pin);
 void gpio_set_speed(GPIO_TypeDef *port, uint32_t pin, GPIO_SPEED speed);
 void gpio_set_pull(GPIO_TypeDef *port, uint32_t pin, GPIO_PULL pull);
 void gpio_set_output_type(GPIO_TypeDef *port, uint32_t pin, GPIO_OTYPE type);

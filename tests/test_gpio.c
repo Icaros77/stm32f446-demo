@@ -129,6 +129,64 @@ static void test_set_alternate_af_16_asserts_and_leaves_registers_alone(void) {
 
 
 /* ---------------------------------------------------------------- */
+/* gpio_set_analog: MODER mode value for "analog" is 0b11            */
+/* ---------------------------------------------------------------- */
+
+static void test_set_analog_pin_0_sets_mode_bits_1_0_to_analog(void) {
+    gpio_set_analog(&gpio, 0);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000003u, gpio.MODER);
+}
+
+static void test_set_analog_pin_7_sets_mode_bits_15_14_to_analog(void) {
+    gpio_set_analog(&gpio, 7);
+
+    TEST_ASSERT_EQUAL_HEX32(0x0000C000u, gpio.MODER);
+}
+
+static void test_set_analog_pin_15_sets_mode_bits_31_30_to_analog(void) {
+    gpio_set_analog(&gpio, 15);
+
+    TEST_ASSERT_EQUAL_HEX32(0xC0000000u, gpio.MODER);
+}
+
+static void test_set_analog_keeps_the_modes_of_the_other_pins(void) {
+    gpio.MODER = 0x28000401u;       // pin 0 output, pin 5 output, pin 13 alternate, pin 14 alternate
+
+    gpio_set_analog(&gpio, 4);
+
+    TEST_ASSERT_EQUAL_HEX32(0x28000701u, gpio.MODER);       // pin 4 (9:8) is now 11
+}
+
+static void test_set_analog_replaces_the_previous_mode_of_the_same_pin(void) {
+    gpio_set_output(&gpio, 5);                                // 01 in bits 11:10
+    gpio_set_analog(&gpio, 5);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000C00u, gpio.MODER);
+}
+
+static void test_set_analog_twice_is_the_same_as_once(void) {
+    gpio_set_analog(&gpio, 3);
+    gpio_set_analog(&gpio, 3);
+
+    TEST_ASSERT_EQUAL_HEX32(0x000000C0u, gpio.MODER);
+}
+
+static void test_set_analog_writes_only_moder(void) {
+    GPIO_TypeDef untouched = {0};
+    gpio_set_analog(&gpio, 9);
+    gpio.MODER = 0u;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &gpio, sizeof gpio);
+}
+
+static void test_set_analog_pin_16_asserts_and_leaves_moder_alone(void) {
+    EXPECT_ASSERT(gpio_set_analog(&gpio, 16));
+
+    TEST_ASSERT_EQUAL_HEX32(0u, gpio.MODER);
+}
+
+/* ---------------------------------------------------------------- */
 /* gpio_set_alternate: MODER (2 bits per pin: bits 2*pin+1 : 2*pin)  */
 /* mode value for "alternate function" is 0b10                       */
 /* ---------------------------------------------------------------- */
@@ -552,6 +610,14 @@ int main(void) {
     RUN_TEST(test_write_off_writes_the_reset_half_of_bsrr);
     RUN_TEST(test_write_pin_16_asserts_and_leaves_bsrr_alone);
 
+    RUN_TEST(test_set_analog_pin_0_sets_mode_bits_1_0_to_analog);
+    RUN_TEST(test_set_analog_pin_7_sets_mode_bits_15_14_to_analog);
+    RUN_TEST(test_set_analog_pin_15_sets_mode_bits_31_30_to_analog);
+    RUN_TEST(test_set_analog_keeps_the_modes_of_the_other_pins);
+    RUN_TEST(test_set_analog_replaces_the_previous_mode_of_the_same_pin);
+    RUN_TEST(test_set_analog_twice_is_the_same_as_once);
+    RUN_TEST(test_set_analog_writes_only_moder);
+    RUN_TEST(test_set_analog_pin_16_asserts_and_leaves_moder_alone);
     RUN_TEST(test_set_alternate_pin_16_asserts_and_leaves_registers_alone);
     RUN_TEST(test_set_alternate_af_16_asserts_and_leaves_registers_alone);
 

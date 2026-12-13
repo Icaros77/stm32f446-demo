@@ -169,6 +169,18 @@ add_unity_test(uart_dma
         WRAPS dma_start common_wait_for
 )
 
+# adc_convert waits for the end of the conversion: common_wait_for is replaced by a scripted fake (see the test)
+add_unity_test(adc
+        SOURCES ${FW}/drivers/adc/adc.c
+        INCLUDES ${FW}/drivers/adc/include ${FW}/common/include
+        WRAPS common_wait_for
+)
+
+add_unity_test(adc_units
+        SOURCES ${FW}/drivers/adc/adc_units.c
+        INCLUDES ${FW}/drivers/adc/include
+)
+
 add_unity_test(ring_buffer
         SOURCES ${FW}/common/ring_buffer.c
         INCLUDES ${FW}/common/include
