@@ -27,6 +27,15 @@ The logging layer is postponed on purpose.
       stream, the clock and the NVIC line (11 tests each). The steps are written once, in
       `board_dma.c`; the two files hold what is different (registers, NVIC lines, clock). DMA2
       is the one ADC1 is served by.
+- [x] `mic` (`app/`): the microphone as a stream of samples, on the scan, its timer and a `dma_ring`.
+      Start and stop in the order that works (ring from 0, then the scan, then the timer; the
+      other way to stop), `mic_irq` for the stream's handler (counts the halves and the errors,
+      nothing that waits), `mic_service` for the main loop (after an overrun or a stream error:
+      stop, ring from 0, start again, with the counts kept: `dropped`, `dma_errors`, `overruns`,
+      `recoveries`), `mic_read`. `adc_dma_recover` is not used by it: the ring has to be back at 0
+      between the stop and the start. 44 tests. And `mic_level`: offset, RMS, peak and clipping
+      of a block of samples, pure arithmetic (17 tests). Not wired into `main.c` yet: that needs
+      `DMA2_Stream2_IRQHandler` (the vector table is ready for it) and the packets.
 - [x] `board_adc2_scan`: the mic path in one call. ADC2 reads a list of pins at a fixed rate
       (TIM8 TRGO as the trigger) and DMA2 stream 2 fills the caller's buffer; it brings up the
       parts and starts none of them. ADC2 and not ADC1 because ADC1 reads the internal channels
@@ -142,10 +151,16 @@ The logging layer is postponed on purpose.
       uses about 11 of the 12 bits; an RC low-pass of about 7 kHz in front of the pin keeps what
       is above 8 kHz from folding into the voice. Steps: `dma_ring`, `board_dma2`, the ADC scan
       and trigger bits, a timer-trigger driver for TIM8, `adc_dma`, the board wiring (`board_adc2_scan`;
-      all done), the interrupt handler for DMA2 stream 2 (`startup.c` still has the default one), a mic lib
-      (DC offset, RMS, peak, clipping), the framed audio packets (sequence number, rate, CRC32)
+      all done), the vector table made whole (done), the mic lib (`mic`, `mic_level`: done), wiring it into `main.c`
+      with the interrupt handler for DMA2 stream 2, the framed audio packets (sequence number, rate, CRC32)
       with the DMA serial mode wired into `main.c`, and a `record` command in the Rust CLI that
       writes a 16 kHz mono 16-bit WAV file.
+- [ ] **ADC data alignment** (`ALIGN`, bit 11 of `CR2`): the 12-bit result sits in the low bits of
+      `DR` today (right-aligned, 0 to 4095). Left-aligned it sits in bits 15:4, so the samples fill
+      the 16-bit range at any resolution (a full-scale input reads about 65520 at 12 bit and about
+      65472 at 10 bit) with no CPU work, which would make the audio packets independent of the
+      resolution setting. An `alignment` field in `Adc_Config`, with `adc_convert` and `adc_units`
+      adjusted, if the packets need it; the mic works right-aligned.
 - [ ] **Timer features beyond PWM:** input capture (measure a pulse or a frequency), quadrature
       encoder mode, one-pulse mode. [suggested]
 - [ ] **DC motor** on its own timer (TIM3 or TIM4), with an H-bridge driver and direction.
@@ -246,6 +261,11 @@ Learned alongside the firmware, with the board as the processor next to it.
       and a size report, the host tests, `cargo fmt`, `clippy` and `cargo test`, and the
       function-size rule.
 - [x] `tools/check_function_length.py` (see `coding-rule.md`).
+- [x] The vector table in `startup.c` is whole (113 slots, it ended at the USART2 line, so any
+      later line, DMA2 included, would have fetched its handler from the fill bytes), written by
+      IRQ number, with a weak handler for every stream of DMA1 and DMA2; and
+      `tools/check_vector_table.py`, run in CI on both binaries, checks the built object slot by
+      slot against the CMSIS header.
 - [x] `cargo fmt` over the Rust workspace, and one line ending (LF) for the whole project.
 - [ ] Commit `docs/` and link it from the README.
 - [ ] Build settings: `-ffunction-sections -fdata-sections` with `--gc-sections`, and a default

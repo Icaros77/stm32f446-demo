@@ -43,6 +43,14 @@ jobs:
       - name: Build the firmware and the bootloader
         run: cmake --build build --target firmware bootloader
 
+      # Every interrupt line has a slot in the vector table, and each slot holds its own handler
+      # (or the default): a mistake there is invisible to the compiler and fatal at the first interrupt.
+      - name: Vector table
+        run: |
+          for obj in build/CMakeFiles/firmware.dir/startup.c.obj build/bootloader/CMakeFiles/bootloader.dir/__/startup.c.obj; do
+            python3 tools/check_vector_table.py "$obj" third_party/cmsis-device-f4/Include/stm32f446xx.h
+          done
+
       - name: Sizes
         run: |
           {

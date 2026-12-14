@@ -201,6 +201,21 @@ add_unity_test(adc_monitor
         WRAPS adc_convert adc_internal_select
 )
 
+# the level maths on a block of samples: pure arithmetic
+add_unity_test(mic_level
+        SOURCES ${FW}/app/mic_level.c
+        INCLUDES ${FW}/app/include
+)
+
+# mic on the real dma and dma_ring drivers and fake registers; the scan (adc_dma) and the timer are recorders,
+# because what is tested is the order mic asks for things in
+add_unity_test(mic
+        SOURCES ${FW}/app/mic.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c
+        INCLUDES ${FW}/app/include ${FW}/drivers/adc_dma/include ${FW}/drivers/adc/include ${FW}/drivers/timer_trigger/include
+        ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS adc_dma_start adc_dma_stop adc_dma_overrun_seen timer_trigger_start timer_trigger_stop
+)
+
 # dma_ring on the real dma driver and fake registers; dma_remaining is wrapped to run a hook right after the position is read
 add_unity_test(dma_ring
         SOURCES ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c

@@ -55,7 +55,7 @@ Each layer talks only to the one below it.
 - **serial** is a byte stream on top of one `Uart_t`: a receive ring, a transmit ring, the
   error counters and the interrupt service routine. It knows no registers (that is `uart`),
   no pins (that is `board`) and no meaning of the bytes (that is the protocol).
-- **app** is the behaviour of the firmware (`app`, and `adc_monitor` for the analog side). It takes the handles as parameters and never
+- **app** is the behaviour of the firmware (`app`, and `adc_monitor` for the analog side, `mic` and `mic_level` for the microphone). It takes the handles as parameters and never
   includes a `board_*.h`.
 - **bootloader** modules (`protocol`, `handlers`, `serial_transport`, `app_flash`) work in
   the same way: they get what they need as arguments.
@@ -199,8 +199,9 @@ that.
 
 ## Inside the firmware
 
-Start-up is `startup.c` (vector table, `Reset_Handler`, weak default handlers) and then
-`main`:
+Start-up is `startup.c` (the vector table, whole: one slot per interrupt line of the chip, placed by
+the IRQ number of the CMSIS header and checked by `tools/check_vector_table.py`; `Reset_Handler`;
+weak default handlers) and then `main`:
 
 1. `board_clock_init`, `board_led_init`, `board_mco1_enable`
 2. `board_usart2_init`, `serial_init` with two 256-byte rings
