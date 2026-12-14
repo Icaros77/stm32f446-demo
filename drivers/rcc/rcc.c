@@ -310,3 +310,11 @@ void rcc_enable_dma2(RCC_TypeDef *rcc) {
 void rcc_enable_adc1(RCC_TypeDef *rcc) {
     rcc->APB2ENR |= RCC_APB2ENR_ADC1EN;
 }
+
+void rcc_enable_adc2(RCC_TypeDef *rcc) {
+    rcc->APB2ENR |= RCC_APB2ENR_ADC2EN;
+}
+
+void rcc_enable_tim8(RCC_TypeDef *rcc) {
+    rcc->APB2ENR |= RCC_APB2ENR_TIM8EN;
+}

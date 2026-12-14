@@ -462,6 +462,63 @@ static void test_enable_adc1_writes_only_apb2enr(void) {
     TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
 }
 
+/* ---------------------------------------------------------------- */
+/* rcc_enable_adc2 and rcc_enable_tim8                               */
+/*                                                                   */
+/* Both are on APB2: ADC2 is bit 9 of APB2ENR (0x00000200), TIM8 is  */
+/* bit 1 (0x00000002), worked out from the reference manual.         */
+/* ---------------------------------------------------------------- */
+
+static void test_enable_adc2_sets_bit_9_of_apb2enr(void) {
+    rcc_enable_adc2(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000200u, rcc.APB2ENR);
+}
+
+static void test_enable_adc2_keeps_the_other_apb2_clocks_enabled(void) {
+    rcc.APB2ENR = 0x00000110u;      // USART1 (bit 4) and ADC1 (bit 8)
+
+    rcc_enable_adc2(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000310u, rcc.APB2ENR);
+}
+
+static void test_enable_adc2_writes_only_apb2enr(void) {
+    RCC_TypeDef untouched = {0};
+    rcc_enable_adc2(&rcc);
+    rcc.APB2ENR = 0;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
+}
+
+static void test_enable_tim8_sets_bit_1_of_apb2enr(void) {
+    rcc_enable_tim8(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000002u, rcc.APB2ENR);
+}
+
+static void test_enable_tim8_keeps_the_other_apb2_clocks_enabled(void) {
+    rcc.APB2ENR = 0x00000300u;      // ADC1 and ADC2
+
+    rcc_enable_tim8(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0x00000302u, rcc.APB2ENR);
+}
+
+static void test_enable_tim8_does_not_enable_tim1_or_the_adcs(void) {
+    rcc_enable_tim8(&rcc);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, rcc.APB2ENR & 0x00000701u);
+}
+
+static void test_enable_tim8_writes_only_apb2enr(void) {
+    RCC_TypeDef untouched = {0};
+    rcc_enable_tim8(&rcc);
+    rcc.APB2ENR = 0;
+
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcc, sizeof rcc);
+}
+
 int main(void) {
 
     UNITY_BEGIN();
@@ -515,6 +572,13 @@ int main(void) {
     RUN_TEST(test_enable_adc1_keeps_the_other_apb2_clocks_enabled);
     RUN_TEST(test_enable_adc1_does_not_enable_adc2_or_adc3);
     RUN_TEST(test_enable_adc1_writes_only_apb2enr);
+    RUN_TEST(test_enable_adc2_sets_bit_9_of_apb2enr);
+    RUN_TEST(test_enable_adc2_keeps_the_other_apb2_clocks_enabled);
+    RUN_TEST(test_enable_adc2_writes_only_apb2enr);
+    RUN_TEST(test_enable_tim8_sets_bit_1_of_apb2enr);
+    RUN_TEST(test_enable_tim8_keeps_the_other_apb2_clocks_enabled);
+    RUN_TEST(test_enable_tim8_does_not_enable_tim1_or_the_adcs);
+    RUN_TEST(test_enable_tim8_writes_only_apb2enr);
 
     return UNITY_END();
 }

@@ -103,6 +103,9 @@ void rcc_enable_dma1(RCC_TypeDef *rcc);
 void rcc_enable_dma2(RCC_TypeDef *rcc);
 
 void rcc_enable_adc1(RCC_TypeDef *rcc);
+void rcc_enable_adc2(RCC_TypeDef *rcc);
+
+void rcc_enable_tim8(RCC_TypeDef *rcc);
 
 #define RCC_CONFIG_180MHZ ((RCC_Config){ \
     .hse_hz = 8000000u, \

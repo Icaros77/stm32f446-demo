@@ -7,6 +7,7 @@
 #include "stm32f4xx.h"
 #include "board_button.h"
 #include "board_adc1.h"
+#include "board_adc2_scan.h"
 #include "board_clock.h"
 #include "board_dma1.h"
 #include "board_dma2.h"
@@ -34,6 +35,7 @@ typedef enum {
     EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
     EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT, EV_UART_DMA_INIT,
     EV_RCC_ADC1, EV_GPIO_ANALOG, EV_ADC_COMMON_INIT, EV_ADC_INIT, EV_ADC_SAMPLE_TIME,
+    EV_RCC_ADC2, EV_RCC_TIM8, EV_ADC_VERIFY, EV_ADC_SEQUENCE, EV_ADC_SCAN, EV_TIMER_INIT, EV_ADC_DMA_INIT,
     EV_NVIC_ENABLE,
 } EV;
 
@@ -74,6 +76,15 @@ static Adc_Result_t adc_init_result;
 static Adc_Result_t adc_sample_result;
 static uint32_t adc_sample_calls_before_failing;     // the Nth adc_sample_time answers adc_sample_result
 static uint32_t adc_sample_calls;
+static Adc_Result_t adc_verify_result;
+static Adc_Result_t adc_sequence_result;
+static Adc_Result_t adc_scan_result;
+static TIMER_TRIGGER_STATUS timer_result;
+static Adc_Dma_Result_t adc_dma_result;
+static uint8_t seen_sequence[16];
+static ADC_TRIGGER seen_trigger;
+static const void *seen_pair_adc;
+static const void *seen_pair_stream;
 static Dma_Config seen_stream_config[8];     // what dma_init was given, by stream
 static const void *seen_pair_uart;
 static const void *seen_pair_rx;
@@ -209,6 +220,48 @@ Adc_Result_t __wrap_adc_sample_time(Adc_t *adc, const uint8_t channel, const ADC
     return (Adc_Result_t){.status = ADC_OK};
 }
 
+void __wrap_rcc_enable_adc2(RCC_TypeDef *rcc) { record(EV_RCC_ADC2, rcc, 0u, 0u); }
+void __wrap_rcc_enable_tim8(RCC_TypeDef *rcc) { record(EV_RCC_TIM8, rcc, 0u, 0u); }
+
+Adc_Result_t __wrap_adc_common_verify(const ADC_Common_TypeDef *common, const ADC_PRESCALER expected, const uint32_t pclk2_hz) {
+    record(EV_ADC_VERIFY, common, (uint32_t)expected, pclk2_hz);
+    return adc_verify_result;
+}
+
+Adc_Result_t __wrap_adc_sequence(Adc_t *adc, const uint8_t *channels, const uint8_t channel_count) {
+    record(EV_ADC_SEQUENCE, adc->regs, channel_count, 0u);
+    memcpy(seen_sequence, channels, channel_count);
+    return adc_sequence_result;
+}
+
+Adc_Result_t __wrap_adc_scan_config(Adc_t *adc, const ADC_TRIGGER trigger) {
+    record(EV_ADC_SCAN, adc->regs, (uint32_t)trigger, 0u);
+    seen_trigger = trigger;
+    return adc_scan_result;
+}
+
+TIMER_TRIGGER_STATUS __wrap_timer_trigger_init(Timer_Trigger_t *out, TIM_TypeDef *timer, const uint32_t timer_clock_hz, const uint32_t rate_hz) {
+    record(EV_TIMER_INIT, timer, timer_clock_hz, rate_hz);
+
+    if (timer_result == TIMER_TRIGGER_OK) {
+        *out = (Timer_Trigger_t){.timer = timer, .rate_hz = rate_hz};
+    }
+
+    return timer_result;
+}
+
+Adc_Dma_Result_t __wrap_adc_dma_init(Adc_Dma_t *out, Adc_t *adc, Dma_t *stream) {
+    record(EV_ADC_DMA_INIT, out, 0u, 0u);
+    seen_pair_adc = adc;
+    seen_pair_stream = stream;
+
+    if (adc_dma_result.status == ADC_DMA_OK) {
+        *out = (Adc_Dma_t){.adc = adc, .stream = stream};
+    }
+
+    return adc_dma_result;
+}
+
 void NVIC_EnableIRQ(const IRQn_Type irq) { record(EV_NVIC_ENABLE, nullptr, (uint32_t)irq, 0u); }
 void NVIC_DisableIRQ(const IRQn_Type irq) { (void)irq; }
 void NVIC_ClearPendingIRQ(const IRQn_Type irq) { (void)irq; }
@@ -230,6 +283,14 @@ void setUp(void) {
     adc_sample_result = (Adc_Result_t){.status = ADC_OK};
     adc_sample_calls_before_failing = 0xFFFFFFFFu;
     adc_sample_calls = 0u;
+    adc_verify_result = (Adc_Result_t){.status = ADC_OK};
+    adc_sequence_result = (Adc_Result_t){.status = ADC_OK};
+    adc_scan_result = (Adc_Result_t){.status = ADC_OK};
+    timer_result = TIMER_TRIGGER_OK;
+    adc_dma_result = (Adc_Dma_Result_t){.status = ADC_DMA_OK};
+    memset(seen_sequence, 0xFF, sizeof seen_sequence);
+    seen_trigger = ADC_TRIGGER_SOFTWARE;
+    seen_pair_adc = seen_pair_stream = nullptr;
     memset(seen_stream_config, 0, sizeof seen_stream_config);
     seen_pair_uart = seen_pair_rx = seen_pair_tx = nullptr;
     seen_controller = nullptr;
@@ -247,6 +308,7 @@ void tearDown(void) {
     board_i2c1_release();
     board_pwm_release();
     board_adc1_release();
+    board_adc2_scan_release();
     for (uint8_t stream = 0u; stream < 8u; stream++) {
         board_dma1_stream_release(stream);
         board_dma2_stream_release(stream);
@@ -1521,6 +1583,462 @@ static void run_adc1_tests(void) {
     RUN_TEST(test_adc1_can_be_taken_again_after_release);
 }
 
+
+
+static bool stream_is_free_on_dma2(const uint8_t stream) {
+    Dma_t probe;
+    const Dma_Config config = dma_config(0u);
+
+    if (board_dma2_stream_init(&probe, stream, &config).status == BOARD_OK) {
+        board_dma2_stream_release(stream);
+        return true;
+    }
+
+    return false;
+}
+
+/* ---- the adc2 scan: the mic path, ADC2 -> DMA2 stream 2, triggered by TIM8 ----
+ * From the reference manual and the memory map: ADC2 is at 0x40012100 and the shared block at
+ * 0x40012300, TIM8 at 0x40010400. DMA2 stream 2 is the third stream of the controller at 0x40026400:
+ * 0x40026410 + 2 * 0x18 = 0x40026440, and its NVIC line is 58 (streams 0..4 are 56..60). The
+ * stream interrupts are TEIE 0x4, HTIE 0x8 and TCIE 0x10: 0x1C. */
+
+#define STREAM2_ADDRESS 0x40026440u
+#define STREAM2_IRQ     58u
+#define SCAN_IRQS       0x1Cu
+
+static const Board_Adc_Channel mic_channel[] = {{.channel = 4u, .sample_time = ADC_SAMPLE_144_CYCLES}};
+static Board_Adc2_Scan_t scan;
+
+static Board_Adc2_Scan_Config adc2_config(const Board_Adc_Channel *channels, const uint8_t channel_count) {
+    return (Board_Adc2_Scan_Config){
+        .adc = {.resolution = ADC_RES_12BIT},
+        .prescaler = ADC_PRESCALER_DIV4,
+        .channels = channels,
+        .channel_count = channel_count,
+        .sample_rate_hz = 16000u,
+    };
+}
+
+static bool happened(const EV kind) {
+
+    for (size_t i = 0u; i < count; i++) {
+        if (calls[i].kind == kind) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// ADC2 and DMA2 stream 2 are both free again: a good init takes them, and answers OK only if it can
+static void expect_the_scan_is_free_again(void) {
+    Board_Adc2_Scan_t probe;
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    adc_verify_result = adc_sequence_result = adc_scan_result = (Adc_Result_t){.status = ADC_OK};
+    adc_init_result = adc_sample_result = (Adc_Result_t){.status = ADC_OK};
+    dma_result = (Dma_Result_t){.status = DMA_OK};
+    timer_result = TIMER_TRIGGER_OK;
+    adc_dma_result = (Adc_Dma_Result_t){.status = ADC_DMA_OK};
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&probe, &clocks, &config).status);
+    board_adc2_scan_release();
+}
+
+void test_adc2_scan_init_is_the_clock_the_pin_the_divider_check_the_adc_the_sequence_the_stream_the_timer_then_the_pairing(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(14u, (uint32_t)count);
+    expect(0, EV_RCC_ADC2, RCC, 0u, 0u);
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ANALOG, GPIOA, 4u, 0u);
+    expect(3, EV_ADC_VERIFY, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(4, EV_ADC_INIT, ADC2, ADC_RES_12BIT, 90000000u);
+    expect(5, EV_ADC_SAMPLE_TIME, ADC2, 4u, ADC_SAMPLE_144_CYCLES);
+    expect(6, EV_ADC_SEQUENCE, ADC2, 1u, 0u);
+    expect(7, EV_ADC_SCAN, ADC2, ADC_TRIGGER_TIM8_TRGO, 0u);
+    expect(8, EV_RCC_DMA2, RCC, 0u, 0u);
+    expect(9, EV_DMA_INIT, (const void *)STREAM2_ADDRESS, 2u, SCAN_IRQS);
+    expect(10, EV_NVIC_ENABLE, nullptr, STREAM2_IRQ, 0u);
+    expect(11, EV_RCC_TIM8, RCC, 0u, 0u);
+    expect(12, EV_TIMER_INIT, TIM8, 180000000u, 16000u);
+    expect(13, EV_ADC_DMA_INIT, &scan.pair, 0u, 0u);
+}
+
+void test_adc2_scan_init_addresses_are_the_ones_of_the_memory_map(void) {
+    TEST_ASSERT_EQUAL_HEX32(0x40012100u, (uint32_t)(uintptr_t)ADC2);
+    TEST_ASSERT_EQUAL_HEX32(0x40012300u, (uint32_t)(uintptr_t)ADC);
+    TEST_ASSERT_EQUAL_HEX32(0x40010400u, (uint32_t)(uintptr_t)TIM8);
+}
+
+void test_adc2_scan_the_stream_is_circular_16_bit_peripheral_to_memory_on_channel_1(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    const Dma_Config seen = seen_stream_config[2];
+    TEST_ASSERT_EQUAL_UINT8(1u, seen.channel);
+    TEST_ASSERT_EQUAL(DMA_DIR_PERIPHERAL_TO_MEMORY, seen.direction);
+    TEST_ASSERT_TRUE(seen.circular);
+    TEST_ASSERT_EQUAL(DMA_PRIORITY_HIGH, seen.priority);
+    TEST_ASSERT_EQUAL(DMA_SIZE_16BIT, seen.data_size);
+    TEST_ASSERT_EQUAL_HEX32(SCAN_IRQS, seen.irq);
+}
+
+void test_adc2_scan_several_channels_get_their_pins_in_order_and_the_sequence_is_in_that_order(void) {
+    const Board_Adc_Channel channels[] = {
+        {.channel = 4u, .sample_time = ADC_SAMPLE_56_CYCLES},
+        {.channel = 8u, .sample_time = ADC_SAMPLE_144_CYCLES},
+        {.channel = 10u, .sample_time = ADC_SAMPLE_480_CYCLES},
+    };
+    const Board_Adc2_Scan_Config config = adc2_config(channels, 3u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    expect(1, EV_RCC_GPIOA, RCC, 0u, 0u);
+    expect(2, EV_GPIO_ANALOG, GPIOA, 4u, 0u);
+    expect(3, EV_RCC_GPIOB, RCC, 0u, 0u);
+    expect(4, EV_GPIO_ANALOG, GPIOB, 0u, 0u);
+    expect(5, EV_RCC_GPIOC, RCC, 0u, 0u);
+    expect(6, EV_GPIO_ANALOG, GPIOC, 0u, 0u);
+    expect(7, EV_ADC_VERIFY, ADC, ADC_PRESCALER_DIV4, 90000000u);
+    expect(9, EV_ADC_SAMPLE_TIME, ADC2, 4u, ADC_SAMPLE_56_CYCLES);
+    expect(10, EV_ADC_SAMPLE_TIME, ADC2, 8u, ADC_SAMPLE_144_CYCLES);
+    expect(11, EV_ADC_SAMPLE_TIME, ADC2, 10u, ADC_SAMPLE_480_CYCLES);
+    expect(12, EV_ADC_SEQUENCE, ADC2, 3u, 0u);
+    TEST_ASSERT_EQUAL_UINT8(4u, seen_sequence[0]);
+    TEST_ASSERT_EQUAL_UINT8(8u, seen_sequence[1]);
+    TEST_ASSERT_EQUAL_UINT8(10u, seen_sequence[2]);
+}
+
+void test_adc2_scan_the_same_channel_may_repeat_in_the_sequence(void) {
+    const Board_Adc_Channel channels[] = {
+        {.channel = 4u, .sample_time = ADC_SAMPLE_56_CYCLES},
+        {.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES},
+        {.channel = 4u, .sample_time = ADC_SAMPLE_56_CYCLES},
+        {.channel = 1u, .sample_time = ADC_SAMPLE_144_CYCLES},
+    };
+    const Board_Adc2_Scan_Config config = adc2_config(channels, 4u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    TEST_ASSERT_TRUE(happened(EV_ADC_SEQUENCE));
+    TEST_ASSERT_EQUAL_UINT8(4u, seen_sequence[0]);
+    TEST_ASSERT_EQUAL_UINT8(1u, seen_sequence[1]);
+    TEST_ASSERT_EQUAL_UINT8(4u, seen_sequence[2]);
+    TEST_ASSERT_EQUAL_UINT8(1u, seen_sequence[3]);
+}
+
+void test_adc2_scan_the_timer_gets_the_rate_asked_for(void) {
+    Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    config.sample_rate_hz = 8000u;
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    expect(12, EV_TIMER_INIT, TIM8, 180000000u, 8000u);
+}
+
+void test_adc2_scan_the_timer_clock_is_the_bus_clock_when_the_bus_is_not_divided(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    clocks.hclk_hz = 90000000u;                     // APB2 = HCLK: not divided, so the timers run at it
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    expect(12, EV_TIMER_INIT, TIM8, 90000000u, 16000u);
+}
+
+void test_adc2_scan_init_hands_back_the_parts_and_a_pair_that_points_at_them(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    TEST_ASSERT_EQUAL_PTR(ADC2, scan.adc.regs);
+    TEST_ASSERT_EQUAL_PTR(ADC, scan.adc.common);
+    TEST_ASSERT_EQUAL_PTR(TIM8, scan.timer.timer);
+    TEST_ASSERT_EQUAL_UINT32(16000u, scan.timer.rate_hz);
+    TEST_ASSERT_EQUAL_PTR(&scan.adc, scan.pair.adc);
+    TEST_ASSERT_EQUAL_PTR(&scan.stream, scan.pair.stream);
+    TEST_ASSERT_EQUAL_PTR(&scan.adc, seen_pair_adc);
+    TEST_ASSERT_EQUAL_PTR(&scan.stream, seen_pair_stream);
+    TEST_ASSERT_EQUAL(ADC_TRIGGER_TIM8_TRGO, seen_trigger);
+}
+
+void test_adc2_scan_init_does_not_set_the_shared_divider_and_does_not_touch_adc1(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    TEST_ASSERT_FALSE(happened(EV_ADC_COMMON_INIT));
+    TEST_ASSERT_FALSE(happened(EV_RCC_ADC1));
+}
+
+void test_adc2_scan_init_with_a_channel_that_is_not_a_pin_touches_nothing_and_takes_nothing(void) {
+    const uint8_t bad[] = {16u, 17u, 18u, 19u};
+
+    for (size_t i = 0u; i < sizeof bad; i++) {
+        const Board_Adc_Channel channels[] = {
+            {.channel = 4u, .sample_time = ADC_SAMPLE_144_CYCLES},
+            {.channel = bad[i], .sample_time = ADC_SAMPLE_480_CYCLES},
+        };
+        const Board_Adc2_Scan_Config config = adc2_config(channels, 2u);
+        count = 0u;
+
+        const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+        TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+        TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+        TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+    }
+
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_init_with_no_channels_or_more_than_16_touches_nothing_and_takes_nothing(void) {
+    Board_Adc_Channel many[17];
+
+    for (size_t i = 0u; i < 17u; i++) {
+        many[i] = (Board_Adc_Channel){.channel = 4u, .sample_time = ADC_SAMPLE_144_CYCLES};
+    }
+
+    const Board_Adc2_Scan_Config none = adc2_config(mic_channel, 0u);
+    const Board_Adc2_Scan_Config too_many = adc2_config(many, 17u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, board_adc2_scan_init(&scan, &clocks, &none).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, board_adc2_scan_init(&scan, &clocks, &none).code);
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &too_many);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_init_with_sixteen_channels_is_fine(void) {
+    Board_Adc_Channel sixteen[16];
+
+    for (size_t i = 0u; i < 16u; i++) {
+        sixteen[i] = (Board_Adc_Channel){.channel = (uint8_t)i, .sample_time = ADC_SAMPLE_144_CYCLES};
+    }
+
+    const Board_Adc2_Scan_Config config = adc2_config(sixteen, 16u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+    TEST_ASSERT_EQUAL_UINT8(15u, seen_sequence[15]);
+}
+
+void test_adc2_scan_init_with_null_arguments_touches_nothing_and_takes_nothing(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    const Board_Adc2_Scan_Config no_channels = adc2_config(nullptr, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, board_adc2_scan_init(nullptr, &clocks, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, board_adc2_scan_init(&scan, nullptr, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, board_adc2_scan_init(&scan, &clocks, nullptr).status);
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &no_channels);
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_second_init_is_taken_and_touches_nothing(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+    count = 0u;
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_ADC2, result.code);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+}
+
+void test_adc2_scan_can_be_taken_again_after_release_and_gives_the_stream_back_too(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    board_adc2_scan_release();
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+}
+
+void test_adc2_scan_while_the_stream_is_held_by_someone_else_is_taken_with_the_stream_as_code(void) {
+    Dma_t other;
+    const Dma_Config other_config = dma_config(0u);
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&other, 2u, &other_config).status);
+    count = 0u;
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(BOARD_DMA2_STREAM2, result.code);
+    TEST_ASSERT_FALSE(happened(EV_RCC_TIM8));
+    TEST_ASSERT_FALSE(happened(EV_TIMER_INIT));
+    TEST_ASSERT_FALSE(happened(EV_ADC_DMA_INIT));
+
+    board_dma2_stream_release(2u);                  // ADC2 itself was given back by the failed init
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_divider_is_not_what_was_asked_carries_the_adc_status_and_goes_no_further(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_verify_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_ERR_CONFIG, result.code);
+    TEST_ASSERT_FALSE(happened(EV_ADC_INIT));
+    TEST_ASSERT_FALSE(happened(EV_DMA_INIT));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_adc_is_refused_carries_the_adc_status_and_sets_no_sampling_time(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_init_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_FALSE(happened(EV_ADC_SAMPLE_TIME));
+    TEST_ASSERT_FALSE(happened(EV_DMA_INIT));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_a_sampling_time_is_refused_stops_there(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_sample_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+    adc_sample_calls_before_failing = 0u;
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_FALSE(happened(EV_ADC_SEQUENCE));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_sequence_is_refused_goes_no_further(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_sequence_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_FALSE(happened(EV_ADC_SCAN));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_scan_mode_is_refused_takes_no_stream(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_scan_result = (Adc_Result_t){.status = ADC_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC2, result.status);
+    TEST_ASSERT_FALSE(happened(EV_DMA_INIT));
+    TEST_ASSERT_FALSE(happened(EV_RCC_DMA2));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_dma_refuses_carries_its_status_and_takes_no_timer(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    dma_result = (Dma_Result_t){.status = DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(DMA_ERR_CONFIG, result.code);
+    TEST_ASSERT_FALSE(happened(EV_RCC_TIM8));
+    TEST_ASSERT_FALSE(happened(EV_TIMER_INIT));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_timer_refuses_the_rate_gives_back_adc2_and_the_stream(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    timer_result = TIMER_TRIGGER_ERR_RATE;
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TIMER, result.status);
+    TEST_ASSERT_EQUAL_UINT32(TIMER_TRIGGER_ERR_RATE, result.code);
+    TEST_ASSERT_FALSE(happened(EV_ADC_DMA_INIT));
+    TEST_ASSERT_TRUE(stream_is_free_on_dma2(2u));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_when_the_pairing_is_refused_gives_back_adc2_and_the_stream(void) {
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    adc_dma_result = (Adc_Dma_Result_t){.status = ADC_DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_adc2_scan_init(&scan, &clocks, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_ADC_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_DMA_ERR_CONFIG, result.code);
+    TEST_ASSERT_TRUE(stream_is_free_on_dma2(2u));
+    expect_the_scan_is_free_again();
+}
+
+void test_adc2_scan_is_taken_independently_of_adc1_and_of_the_other_dma2_streams(void) {
+    Adc_t adc1;
+    Dma_t stream0;
+    const Board_Adc1_Config adc1_cfg = adc1_config(pot_channel, 1u);
+    const Dma_Config dma_cfg = dma_config(0u);
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc1, &clocks, &adc1_cfg).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&stream0, 0u, &dma_cfg).status);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_adc1_init(&adc1, &clocks, &adc1_cfg).status);   // still held
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma2_stream_init(&stream0, 0u, &dma_cfg).status);
+}
+
+void test_adc2_scan_release_leaves_adc1_alone(void) {
+    Adc_t adc1;
+    const Board_Adc1_Config adc1_cfg = adc1_config(pot_channel, 1u);
+    const Board_Adc2_Scan_Config config = adc2_config(mic_channel, 1u);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc1_init(&adc1, &clocks, &adc1_cfg).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_adc2_scan_init(&scan, &clocks, &config).status);
+
+    board_adc2_scan_release();
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_adc1_init(&adc1, &clocks, &adc1_cfg).status);
+}
+
+// the adc2 scan tests, run from main: keeps main under the size rule
+static void run_adc2_scan_tests(void) {
+    RUN_TEST(test_adc2_scan_init_is_the_clock_the_pin_the_divider_check_the_adc_the_sequence_the_stream_the_timer_then_the_pairing);
+    RUN_TEST(test_adc2_scan_init_addresses_are_the_ones_of_the_memory_map);
+    RUN_TEST(test_adc2_scan_the_stream_is_circular_16_bit_peripheral_to_memory_on_channel_1);
+    RUN_TEST(test_adc2_scan_several_channels_get_their_pins_in_order_and_the_sequence_is_in_that_order);
+    RUN_TEST(test_adc2_scan_the_same_channel_may_repeat_in_the_sequence);
+    RUN_TEST(test_adc2_scan_the_timer_gets_the_rate_asked_for);
+    RUN_TEST(test_adc2_scan_the_timer_clock_is_the_bus_clock_when_the_bus_is_not_divided);
+    RUN_TEST(test_adc2_scan_init_hands_back_the_parts_and_a_pair_that_points_at_them);
+    RUN_TEST(test_adc2_scan_init_does_not_set_the_shared_divider_and_does_not_touch_adc1);
+    RUN_TEST(test_adc2_scan_init_with_a_channel_that_is_not_a_pin_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_adc2_scan_init_with_no_channels_or_more_than_16_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_adc2_scan_init_with_sixteen_channels_is_fine);
+    RUN_TEST(test_adc2_scan_init_with_null_arguments_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_adc2_scan_second_init_is_taken_and_touches_nothing);
+    RUN_TEST(test_adc2_scan_can_be_taken_again_after_release_and_gives_the_stream_back_too);
+    RUN_TEST(test_adc2_scan_while_the_stream_is_held_by_someone_else_is_taken_with_the_stream_as_code);
+    RUN_TEST(test_adc2_scan_when_the_divider_is_not_what_was_asked_carries_the_adc_status_and_goes_no_further);
+    RUN_TEST(test_adc2_scan_when_the_adc_is_refused_carries_the_adc_status_and_sets_no_sampling_time);
+    RUN_TEST(test_adc2_scan_when_a_sampling_time_is_refused_stops_there);
+    RUN_TEST(test_adc2_scan_when_the_sequence_is_refused_goes_no_further);
+    RUN_TEST(test_adc2_scan_when_the_scan_mode_is_refused_takes_no_stream);
+    RUN_TEST(test_adc2_scan_when_the_dma_refuses_carries_its_status_and_takes_no_timer);
+    RUN_TEST(test_adc2_scan_when_the_timer_refuses_the_rate_gives_back_adc2_and_the_stream);
+    RUN_TEST(test_adc2_scan_when_the_pairing_is_refused_gives_back_adc2_and_the_stream);
+    RUN_TEST(test_adc2_scan_is_taken_independently_of_adc1_and_of_the_other_dma2_streams);
+    RUN_TEST(test_adc2_scan_release_leaves_adc1_alone);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_clock_init_starts_the_180_mhz_clock_and_then_systick_at_hclk);
@@ -1573,6 +2091,7 @@ int main(void) {
     run_usart2_dma_tests();
     run_adc1_tests();
     run_dma2_tests();
+    run_adc2_scan_tests();
 
     return UNITY_END();
 }

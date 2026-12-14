@@ -42,6 +42,12 @@ uint32_t adc_clock_hz(const uint32_t pclk2_hz, const ADC_PRESCALER prescaler) {
     return pclk2_hz / (2u * ((uint32_t)prescaler + 1u));        // 2, 4, 6, 8
 }
 
+// The divider as it is set in the shared block now
+[[nodiscard]]
+static ADC_PRESCALER prescaler_in(const ADC_Common_TypeDef *common) {
+    return (ADC_PRESCALER)((common->CCR & ADC_CCR_ADCPRE_Msk) >> ADC_CCR_ADCPRE_Pos);
+}
+
 Adc_Result_t adc_common_init(ADC_Common_TypeDef *common, const ADC_PRESCALER prescaler, const uint32_t pclk2_hz) {
 
     if (common == nullptr) {
@@ -157,8 +163,7 @@ Adc_Result_t adc_sample_time(Adc_t *adc, const uint8_t channel, const ADC_SAMPLE
 
     if (min_ns != 0u) {
         // the divider as it is set now, not as it was when this handle was made
-        auto const prescaler = (ADC_PRESCALER)((adc->common->CCR & ADC_CCR_ADCPRE_Msk) >> ADC_CCR_ADCPRE_Pos);
-        const uint64_t needed = cycles_for(min_ns, adc_clock_hz(adc->pclk2_hz, prescaler));
+        const uint64_t needed = cycles_for(min_ns, adc_clock_hz(adc->pclk2_hz, prescaler_in(adc->common)));
 
         if (sample_cycles[time] < needed) {
             return RESULT_FAILED(ADC_OP_SAMPLE_TIME, ADC_ERR_CONFIG, needed);
@@ -303,4 +308,29 @@ uintptr_t adc_data_address(const Adc_t *adc) {
 
 void adc_flags_clear(Adc_t *adc, const uint32_t flags) {
     adc->regs->SR = ~flags;                 // the flags clear by writing 0, a 1 leaves the flag alone
+}
+
+Adc_Result_t adc_common_verify(const ADC_Common_TypeDef *common, const ADC_PRESCALER expected, const uint32_t pclk2_hz) {
+
+    if (common == nullptr) {
+        return RESULT_FAILED(ADC_OP_COMMON_VERIFY, ADC_ERR_NULL, 0u);
+    }
+
+    if (expected > ADC_PRESCALER_DIV8) {
+        return RESULT_FAILED(ADC_OP_COMMON_VERIFY, ADC_ERR_CONFIG, expected);
+    }
+
+    const uint32_t clock = adc_clock_hz(pclk2_hz, expected);
+
+    if (clock > ADC_CLOCK_MAX_HZ) {
+        return RESULT_FAILED(ADC_OP_COMMON_VERIFY, ADC_ERR_CONFIG, clock);
+    }
+
+    const ADC_PRESCALER found = prescaler_in(common);
+
+    if (found != expected) {
+        return RESULT_FAILED(ADC_OP_COMMON_VERIFY, ADC_ERR_CONFIG, found);
+    }
+
+    return RESULT_OK(ADC_OP_COMMON_VERIFY);
 }

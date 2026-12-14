@@ -34,6 +34,7 @@ typedef enum : uint8_t {
     ADC_OP_SEQUENCE,
     ADC_OP_CONVERT,
     ADC_OP_SCAN,
+    ADC_OP_COMMON_VERIFY,
 } ADC_OP;
 
 // status: the outcome. When it is not ADC_OK:
@@ -201,6 +202,18 @@ uint16_t adc_read(Adc_t *adc);
 // ADC_ERR_OVERRUN if a result was lost. `out` is only written on ADC_OK.
 [[nodiscard]]
 Adc_Result_t adc_convert(Adc_t *adc, uint8_t channel, uint16_t *out, uint32_t countdown);
+
+// Checks that the shared block is set as the caller expects, and writes nothing. The three ADCs share
+// one divider (the ADCPRE field of CCR), so the second ADC to be brought up must not set it again
+// with a different value: that would change the clock of the first, and with it the sampling
+// times it was given. ADC_ERR_CONFIG, with `code` telling which check failed:
+//   `expected` is not a divider the chip has: the value
+//   `expected` would give a clock over ADC_CLOCK_MAX_HZ: that clock in Hz
+//   the field in CCR is not `expected`: the divider that is there (0 to 3, the ADC_PRESCALER values)
+// The last one is also what an ADC brought up before the one that sets the divider sees: the
+// field holds its reset value (divide by 2).
+[[nodiscard]]
+Adc_Result_t adc_common_verify(const ADC_Common_TypeDef *common, ADC_PRESCALER expected, uint32_t pclk2_hz);
 
 /* ---- scan with a trigger and DMA (a sketch: not tested yet) --------------- */
 
