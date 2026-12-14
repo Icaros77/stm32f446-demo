@@ -107,7 +107,7 @@ cmake --build tests/build-tests
 ctest --test-dir tests/build-tests
 ```
 
-There are 40 test programs. They cover the drivers, flash (against a fake 512 KB chip),
+There are 42 test programs. They cover the drivers, flash (against a fake 512 KB chip),
 serial, board wiring, the app, the bootloader protocol and handlers, and the Rust tool
 against `proto_sim`, a C simulator of the bootloader. `TESTING.md` explains how to run one
 test, a group, or the verbose output.
@@ -117,9 +117,11 @@ test, a group, or the verbose output.
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests:
 
 - both firmware targets, built in Debug and in `-Os`, with `-Werror`, and a size report
-- the host tests (32 programs, with AddressSanitizer and UBSan)
+- the host tests (42 programs, with AddressSanitizer and UBSan)
 - `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` for the Rust tool
 - the function-size rule (`tools/check_function_length.py`, see `docs/coding-rule.md`)
+- the vector table of both binaries (`tools/check_vector_table.py`): every interrupt line has a slot and
+  each slot holds its own handler
 
 ## Status
 
