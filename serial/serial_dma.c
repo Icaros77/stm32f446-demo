@@ -41,11 +41,15 @@ Serial_Result_t serial_init_dma(
 
     serial->dma.pair = dma;
     serial->dma.rx_buffer = rx_storage;
-    serial->dma.rx_size = rx_size;
-    serial->dma.rx_consumed = 0u;
-    atomic_init(&serial->dma.rx_floor, 0u);
     serial->dma.tx_piece = 0u;
     atomic_flag_clear(&serial->dma.tx_active);
+
+    // the ring counts from 0 and the stream starts at the first byte: the ring is bound first
+    auto const watched = dma_ring_init(&serial->dma.rx_ring, dma->rx, rx_size);
+
+    if (watched.status != DMA_RING_OK) {
+        return RESULT_FAILED(SERIAL_OP_INIT, SERIAL_ERR_DMA, watched.code);
+    }
 
     // everything above is in place before the stream can raise its first interrupt
     auto const started = uart_dma_rx_start(dma, rx_storage, (uint16_t)rx_size);
@@ -65,64 +69,39 @@ void serial_dma_rx_irq(Serial_t *serial) {
         return;
     }
 
-    Dma_t *stream = serial->dma.pair->rx;
-    const uint32_t flags = dma_flags(stream);
-    const uint32_t half = serial->dma.rx_size / 2u;
-
-    // one flag is one half of the buffer written; both set means the interrupt was late by one
-    if ((flags & DMA_FLAG_HALF_TRANSFER) != 0u) {
-        atomic_fetch_add_explicit(&serial->dma.rx_floor, half, memory_order_release);
-    }
-
-    if ((flags & DMA_FLAG_TRANSFER_COMPLETE) != 0u) {
-        atomic_fetch_add_explicit(&serial->dma.rx_floor, half, memory_order_release);
-    }
+    const uint32_t flags = dma_ring_irq(&serial->dma.rx_ring);
 
     if ((flags & DMA_FLAG_TRANSFER_ERROR) != 0u) {
         serial->stats.dma_errors++;
     }
-
-    dma_flags_clear(stream, flags);
-}
-
-// How many bytes the stream has written in all (free-running, like rx_consumed).
-//
-// The stream's position says where it is inside the buffer, the floor says which lap and half.
-// The floor is read first: it is never ahead of the position, and it is behind by less than half
-// a buffer when the interrupt is late, so the true count is in [floor, floor + size) and the
-// position pins it down. A floor that moves on between the two reads only makes it staler, and
-// stays inside that range.
-[[nodiscard]]
-static uint32_t rx_produced(const Serial_t *serial) {
-
-    const uint32_t floor = atomic_load_explicit(&serial->dma.rx_floor, memory_order_acquire);
-    const uint32_t position = uart_dma_rx_head(serial->dma.pair);
-    const uint32_t mask = serial->dma.rx_size - 1u;
-
-    return floor + ((position - floor) & mask);
 }
 
 size_t serial_dma_read(Serial_t *serial, uint8_t *buf, const size_t len) {
 
-    Serial_Dma_t *dma = &serial->dma;
-    const uint32_t size = dma->rx_size;
-    const uint32_t produced = rx_produced(serial);
-    uint32_t unread = produced - dma->rx_consumed;
+    Dma_Ring *ring = &serial->dma.rx_ring;
+    size_t n = 0u;
 
-    // more than a whole buffer unread: the stream has written over the oldest bytes
-    if (unread > size) {
-        serial->stats.dropped += unread - size;
-        dma->rx_consumed = produced - size;
-        unread = size;
+    // up to two runs: the one that ends at the end of the buffer, and the one after the wrap
+    while (n < len) {
+        uint32_t start;
+        const uint32_t run = dma_ring_peek(ring, &start);
+
+        if (run == 0u) {
+            break;
+        }
+
+        const uint32_t take = run < len - n ? run : (uint32_t)(len - n);
+
+        for (uint32_t i = 0u; i < take; i++) {
+            buf[n + i] = serial->dma.rx_buffer[start + i];
+        }
+
+        if (!dma_ring_consume(ring, take)) {
+            break;
+        }
+
+        n += take;
     }
-
-    const size_t n = len < unread ? len : unread;
-
-    for (size_t i = 0u; i < n; i++) {
-        buf[i] = dma->rx_buffer[(dma->rx_consumed + i) & (size - 1u)];
-    }
-
-    dma->rx_consumed += (uint32_t)n;
 
     return n;
 }

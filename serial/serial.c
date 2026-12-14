@@ -164,7 +164,7 @@ size_t serial_write(Serial_t *serial, const uint8_t *data, const size_t len) {
 Serial_Stats_t serial_stats(const Serial_t *serial) {
 
     return (Serial_Stats_t){
-        .dropped = serial->stats.dropped,
+        .dropped = serial->mode == SERIAL_MODE_DMA ? dma_ring_dropped(&serial->dma.rx_ring) : serial->stats.dropped,
         .overruns = serial->stats.overruns,
         .framing = serial->stats.framing,
         .noise = serial->stats.noise,

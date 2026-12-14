@@ -40,6 +40,14 @@ typedef enum : uint8_t {
     BOARD_DMA1_STREAM5,
     BOARD_DMA1_STREAM6,
     BOARD_DMA1_STREAM7,
+    BOARD_DMA2_STREAM0 = 0x20u,         // the eight streams of DMA2, in order
+    BOARD_DMA2_STREAM1,
+    BOARD_DMA2_STREAM2,
+    BOARD_DMA2_STREAM3,
+    BOARD_DMA2_STREAM4,
+    BOARD_DMA2_STREAM5,
+    BOARD_DMA2_STREAM6,
+    BOARD_DMA2_STREAM7,
 } BOARD_PERIPHERAL;
 
 // A peripheral that has a hard-wired role here (USART2, I2C1, TIM2) is given away once: its

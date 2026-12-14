@@ -9,6 +9,7 @@
 #include "board_adc1.h"
 #include "board_clock.h"
 #include "board_dma1.h"
+#include "board_dma2.h"
 #include "board_fail.h"
 #include "board_i2c1.h"
 #include "board_led.h"
@@ -28,7 +29,7 @@
 // over the Pi 5 is what proves that.
 
 typedef enum {
-    EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2, EV_RCC_DMA1,
+    EV_RCC_GPIOA, EV_RCC_GPIOB, EV_RCC_GPIOC, EV_RCC_USART2, EV_RCC_I2C1, EV_RCC_TIM2, EV_RCC_DMA1, EV_RCC_DMA2,
     EV_MCO1, EV_CLOCK_INIT, EV_SYSTICK_INIT,
     EV_GPIO_OUTPUT, EV_GPIO_WRITE, EV_GPIO_ALT, EV_GPIO_SPEED, EV_GPIO_PULL, EV_GPIO_OTYPE,
     EV_UART_INIT, EV_I2C_INIT, EV_PWM_INIT, EV_DMA_INIT, EV_UART_DMA_INIT,
@@ -94,6 +95,7 @@ void __wrap_rcc_enable_usart2(RCC_TypeDef *rcc) { record(EV_RCC_USART2, rcc, 0u,
 void __wrap_rcc_enable_i2c1(RCC_TypeDef *rcc) { record(EV_RCC_I2C1, rcc, 0u, 0u); }
 void __wrap_rcc_enable_tim2(RCC_TypeDef *rcc) { record(EV_RCC_TIM2, rcc, 0u, 0u); }
 void __wrap_rcc_enable_dma1(RCC_TypeDef *rcc) { record(EV_RCC_DMA1, rcc, 0u, 0u); }
+void __wrap_rcc_enable_dma2(RCC_TypeDef *rcc) { record(EV_RCC_DMA2, rcc, 0u, 0u); }
 
 void __wrap_rcc_mco1_enable(RCC_TypeDef *rcc, const RCC_MCO1_SOURCE source, const RCC_MCO1_PRESCALER psc) {
     record(EV_MCO1, rcc, (uint32_t)source, (uint32_t)psc);
@@ -247,6 +249,7 @@ void tearDown(void) {
     board_adc1_release();
     for (uint8_t stream = 0u; stream < 8u; stream++) {
         board_dma1_stream_release(stream);
+        board_dma2_stream_release(stream);
     }
 }
 
@@ -819,6 +822,187 @@ void test_dma1_release_of_a_stream_out_of_range_changes_nothing(void) {
     TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma1_stream_init(&dma, 0u, &config).status);
 }
 
+/* ---- dma2 streams ---- */
+
+// DMA2 is at 0x40026400 and its streams are 0x18 apart from there + 0x10; its lines are 56..60 and
+// then 68..70 for streams 5..7 (RM0390)
+static const uintptr_t dma2_stream_address[8] = {
+    0x40026410u, 0x40026428u, 0x40026440u, 0x40026458u, 0x40026470u, 0x40026488u, 0x400264A0u, 0x400264B8u,
+};
+static const uint32_t dma2_stream_irq[8] = {56u, 57u, 58u, 59u, 60u, 68u, 69u, 70u};
+
+#define DMA2_ADDRESS 0x40026400u
+
+// the shape of what ADC1 asks for: stream 0, channel 0, 16-bit items
+static Dma_Config adc_dma_config(const uint32_t irq) {
+    return (Dma_Config){
+        .channel = 0u,
+        .direction = DMA_DIR_PERIPHERAL_TO_MEMORY,
+        .circular = true,
+        .priority = DMA_PRIORITY_HIGH,
+        .irq = irq,
+        .data_size = DMA_SIZE_16BIT,
+    };
+}
+
+void test_dma2_stream_init_enables_the_dma2_clock_then_configures_the_stream_then_the_nvic_line(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_HALF_TRANSFER | DMA_IRQ_TRANSFER_COMPLETE);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(3u, (uint32_t)count);
+    expect(0, EV_RCC_DMA2, RCC, 0u, 0u);
+    expect(1, EV_DMA_INIT, (const void *)0x40026410u, 0u, DMA_IRQ_HALF_TRANSFER | DMA_IRQ_TRANSFER_COMPLETE);
+    expect(2, EV_NVIC_ENABLE, nullptr, 56u, 0u);
+    TEST_ASSERT_EQUAL_UINT(DMA2_ADDRESS, (uintptr_t)seen_controller);
+    TEST_ASSERT_EQUAL_PTR(&dma, seen_out);
+    TEST_ASSERT_EQUAL_PTR(&config, seen_config);
+}
+
+void test_dma2_stream_init_maps_every_stream_to_its_registers_and_its_nvic_line(void) {
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    for (uint8_t stream = 0u; stream < 8u; stream++) {
+        Dma_t dma;
+        count = 0u;
+
+        TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, stream, &config).status);
+
+        expect(1, EV_DMA_INIT, (const void *)dma2_stream_address[stream], stream, DMA_IRQ_TRANSFER_COMPLETE);
+        expect(2, EV_NVIC_ENABLE, nullptr, dma2_stream_irq[stream], 0u);
+    }
+}
+
+void test_dma2_stream_init_without_interrupts_leaves_the_nvic_line_alone(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(0u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 4u, &config).status);
+
+    TEST_ASSERT_EQUAL_UINT32(2u, (uint32_t)count);
+}
+
+void test_dma2_stream_init_passes_the_item_size_on(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(0u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+
+    TEST_ASSERT_EQUAL(DMA_SIZE_16BIT, ((const Dma_Config *)seen_config)->data_size);
+}
+
+void test_dma2_stream_init_failure_carries_the_dma_status_and_gives_the_stream_back(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    dma_result = (Dma_Result_t){.status = DMA_ERR_CONFIG};
+
+    const Board_Result_t result = board_dma2_stream_init(&dma, 0u, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, result.status);
+    TEST_ASSERT_EQUAL_UINT32(DMA_ERR_CONFIG, result.code);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0u, result.line);
+    TEST_ASSERT_EQUAL_INT(EV_DMA_INIT, calls[count - 1u].kind);         // no NVIC line
+
+    dma_result = (Dma_Result_t){.status = DMA_OK};
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+}
+
+void test_dma2_second_init_of_a_stream_is_taken_with_a_dma2_code_and_touches_nothing(void) {
+    Dma_t first;
+    Dma_t second;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    memset(&second, HANDLE_SENTINEL, sizeof second);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&first, 4u, &config).status);
+    const size_t calls_after_first = count;
+
+    const Board_Result_t result = board_dma2_stream_init(&second, 4u, &config);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, result.status);
+    TEST_ASSERT_EQUAL_UINT32(0x24u, result.code);                       // BOARD_DMA2_STREAM0 is 0x20
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)calls_after_first, (uint32_t)count);
+    TEST_ASSERT_EQUAL_UINT8(HANDLE_SENTINEL, ((const uint8_t *)&second)[0]);
+}
+
+void test_dma2_streams_are_taken_independently_of_each_other_and_of_dma1(void) {
+    Dma_t a;
+    Dma_t b;
+    Dma_t c;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&a, 5u, &config).status);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&b, 5u, &config).status);    // same number, other controller
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&c, 0u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma2_stream_init(&c, 5u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma1_stream_init(&c, 5u, &config).status);
+}
+
+void test_dma2_releasing_a_stream_does_not_free_the_same_one_on_dma1(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma1_stream_init(&dma, 5u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 5u, &config).status);
+
+    board_dma2_stream_release(5u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma1_stream_init(&dma, 5u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 5u, &config).status);
+}
+
+void test_dma2_stream_can_be_taken_again_after_release_and_the_others_stay_taken(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 4u, &config).status);
+
+    board_dma2_stream_release(0u);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma2_stream_init(&dma, 4u, &config).status);
+}
+
+void test_dma2_stream_init_with_bad_arguments_touches_nothing_and_takes_nothing(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+
+    const Board_Result_t no_out = board_dma2_stream_init(nullptr, 0u, &config);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, no_out.status);
+    TEST_ASSERT_EQUAL_UINT32(0u, no_out.code);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma2_stream_init(&dma, 0u, nullptr).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma2_stream_init(&dma, 8u, &config).status);
+    TEST_ASSERT_EQUAL(BOARD_ERR_DMA, board_dma2_stream_init(&dma, 255u, &config).status);
+    TEST_ASSERT_EQUAL_UINT32(0u, (uint32_t)count);
+
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+}
+
+void test_dma2_release_of_a_stream_out_of_range_changes_nothing(void) {
+    Dma_t dma;
+    const Dma_Config config = adc_dma_config(DMA_IRQ_TRANSFER_COMPLETE);
+    TEST_ASSERT_EQUAL(BOARD_OK, board_dma2_stream_init(&dma, 0u, &config).status);
+
+    board_dma2_stream_release(8u);
+    board_dma2_stream_release(255u);
+
+    TEST_ASSERT_EQUAL(BOARD_ERR_TAKEN, board_dma2_stream_init(&dma, 0u, &config).status);
+}
+
+// the dma2 tests, run from main: keeps main under the size rule
+static void run_dma2_tests(void) {
+    RUN_TEST(test_dma2_stream_init_enables_the_dma2_clock_then_configures_the_stream_then_the_nvic_line);
+    RUN_TEST(test_dma2_stream_init_maps_every_stream_to_its_registers_and_its_nvic_line);
+    RUN_TEST(test_dma2_stream_init_without_interrupts_leaves_the_nvic_line_alone);
+    RUN_TEST(test_dma2_stream_init_passes_the_item_size_on);
+    RUN_TEST(test_dma2_stream_init_failure_carries_the_dma_status_and_gives_the_stream_back);
+    RUN_TEST(test_dma2_second_init_of_a_stream_is_taken_with_a_dma2_code_and_touches_nothing);
+    RUN_TEST(test_dma2_streams_are_taken_independently_of_each_other_and_of_dma1);
+    RUN_TEST(test_dma2_releasing_a_stream_does_not_free_the_same_one_on_dma1);
+    RUN_TEST(test_dma2_stream_can_be_taken_again_after_release_and_the_others_stay_taken);
+    RUN_TEST(test_dma2_stream_init_with_bad_arguments_touches_nothing_and_takes_nothing);
+    RUN_TEST(test_dma2_release_of_a_stream_out_of_range_changes_nothing);
+}
+
 /* ---- fail ---- */
 
 void test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5(void) {
@@ -1388,6 +1572,7 @@ int main(void) {
     RUN_TEST(test_fail_enables_the_led_itself_and_blinks_the_code_on_pa5);
     run_usart2_dma_tests();
     run_adc1_tests();
+    run_dma2_tests();
 
     return UNITY_END();
 }

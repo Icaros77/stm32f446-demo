@@ -756,6 +756,204 @@ void test_the_constants_are_the_datasheets(void) {
     TEST_ASSERT_EQUAL_UINT8(18u, ADC_CHANNEL_VBAT);
 }
 
+/* ---- scan, trigger and DMA request ----------------------------------------
+ * From RM0390: CR1 SCAN bit 8 (0x100); CR2 CONT bit 1, DMA bit 8 (0x100), DDS bit 9 (0x200),
+ * EOCS bit 10 (0x400), EXTSEL bits 27:24 (TIM8 TRGO is 0b1110, so 0x0E000000), EXTEN bits 29:28
+ * (rising edge is 0b01, so 0x10000000). */
+
+#define CR1_SCAN        0x00000100u
+#define CR2_CONT        0x00000002u
+#define CR2_DMA         0x00000100u
+#define CR2_DDS         0x00000200u
+#define CR2_EOCS        0x00000400u
+#define CR2_EXTSEL_MASK 0x0F000000u
+#define CR2_EXTSEL_TIM8 0x0E000000u
+#define CR2_EXTEN_MASK  0x30000000u
+#define CR2_EXTEN_RISE  0x10000000u
+
+void test_scan_config_turns_on_scan_mode_and_keeps_the_resolution(void) {
+    TEST_ASSERT_EQUAL(ADC_OK, init_adc(ADC_RES_8BIT).status);
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+
+    TEST_ASSERT_EQUAL_HEX32(CR1_SCAN | 0x02000000u, regs.CR1);
+}
+
+void test_scan_config_is_one_pass_per_trigger_and_flags_every_conversion(void) {
+    regs.CR2 = CR2_ADON | CR2_CONT;
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_SOFTWARE).status);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_ADON | CR2_EOCS, regs.CR2);     // CONT cleared, EOCS set, ADON kept
+}
+
+void test_scan_config_with_tim8_selects_its_trgo_but_does_not_arm_it(void) {
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_EXTSEL_TIM8, regs.CR2 & CR2_EXTSEL_MASK);
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.CR2 & CR2_EXTEN_MASK);
+}
+
+void test_scan_config_with_the_software_trigger_clears_a_trigger_chosen_before(void) {
+    regs.CR2 = CR2_ADON | CR2_EXTSEL_TIM8 | CR2_EXTEN_RISE;
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_SOFTWARE).status);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.CR2 & (CR2_EXTSEL_MASK | CR2_EXTEN_MASK));
+    TEST_ASSERT_EQUAL_HEX32(CR2_ADON, regs.CR2 & CR2_ADON);
+}
+
+void test_scan_config_disarms_a_trigger_that_was_armed(void) {
+    regs.CR2 = CR2_EXTEN_RISE;
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+
+    TEST_ASSERT_EQUAL_HEX32(0u, regs.CR2 & CR2_EXTEN_MASK);
+}
+
+void test_scan_config_keeps_the_dma_bits(void) {
+    regs.CR2 = CR2_DMA | CR2_DDS;
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_DMA | CR2_DDS, regs.CR2 & (CR2_DMA | CR2_DDS));
+}
+
+void test_scan_config_remembers_the_trigger(void) {
+    TEST_ASSERT_EQUAL(ADC_TRIGGER_SOFTWARE, adc.trigger);
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+
+    TEST_ASSERT_EQUAL(ADC_TRIGGER_TIM8_TRGO, adc.trigger);
+}
+
+void test_scan_config_with_a_trigger_that_does_not_exist_fails_and_writes_nothing(void) {
+    regs.CR1 = 0x11u;
+    regs.CR2 = 0x22u;
+
+    const Adc_Result_t result = adc_scan_config(&adc, (ADC_TRIGGER)9);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL(ADC_OP_SCAN, result.operation);
+    TEST_ASSERT_EQUAL_UINT32(9u, result.code);
+    TEST_ASSERT_EQUAL_HEX32(0x11u, regs.CR1);
+    TEST_ASSERT_EQUAL_HEX32(0x22u, regs.CR2);
+    TEST_ASSERT_EQUAL(ADC_TRIGGER_SOFTWARE, adc.trigger);
+}
+
+void test_scan_config_with_null_fails(void) {
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_scan_config(nullptr, ADC_TRIGGER_TIM8_TRGO).status);
+}
+
+void test_arm_sets_the_rising_edge_for_a_timer_trigger_and_keeps_the_rest(void) {
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_TIM8_TRGO).status);
+    const uint32_t before = regs.CR2;
+
+    adc_trigger_arm(&adc);
+
+    TEST_ASSERT_EQUAL_HEX32(before | CR2_EXTEN_RISE, regs.CR2);
+}
+
+void test_arm_with_the_software_trigger_does_nothing(void) {
+    TEST_ASSERT_EQUAL(ADC_OK, adc_scan_config(&adc, ADC_TRIGGER_SOFTWARE).status);
+    const uint32_t before = regs.CR2;
+
+    adc_trigger_arm(&adc);
+
+    TEST_ASSERT_EQUAL_HEX32(before, regs.CR2);
+}
+
+void test_disarm_clears_only_the_edge(void) {
+    regs.CR2 = CR2_ADON | CR2_EXTSEL_TIM8 | CR2_EXTEN_MASK | CR2_DMA;
+
+    adc_trigger_disarm(&adc);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_ADON | CR2_EXTSEL_TIM8 | CR2_DMA, regs.CR2);
+}
+
+void test_dma_request_on_sets_dma_and_dds_and_keeps_the_rest(void) {
+    regs.CR2 = CR2_ADON | CR2_EXTSEL_TIM8;
+
+    adc_dma_request(&adc, true);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_ADON | CR2_EXTSEL_TIM8 | CR2_DMA | CR2_DDS, regs.CR2);
+}
+
+void test_dma_request_off_clears_both_and_keeps_the_rest(void) {
+    regs.CR2 = CR2_ADON | CR2_EOCS | CR2_DMA | CR2_DDS;
+
+    adc_dma_request(&adc, false);
+
+    TEST_ASSERT_EQUAL_HEX32(CR2_ADON | CR2_EOCS, regs.CR2);
+}
+
+void test_data_address_is_the_data_register(void) {
+    TEST_ASSERT_EQUAL_UINT((uintptr_t)&regs.DR, adc_data_address(&adc));
+}
+
+void test_flags_clear_writes_zero_to_the_flags_asked_for_and_one_to_the_others(void) {
+    adc_flags_clear(&adc, ADC_FLAG_OVERRUN);
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFDFu, regs.SR);
+
+    adc_flags_clear(&adc, ADC_FLAG_EOC);
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFDu, regs.SR);
+
+    adc_flags_clear(&adc, ADC_FLAG_EOC | ADC_FLAG_OVERRUN);
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFDDu, regs.SR);
+}
+
+void test_the_flag_constants_are_the_status_register_bits(void) {
+    TEST_ASSERT_EQUAL_HEX32(0x02u, ADC_FLAG_EOC);
+    TEST_ASSERT_EQUAL_HEX32(0x20u, ADC_FLAG_OVERRUN);
+}
+
+void test_sequence_remembers_its_length_and_init_forgets_it(void) {
+    const uint8_t channels[] = {4u, 1u, 4u, 1u};
+
+    TEST_ASSERT_EQUAL(ADC_OK, init_adc(ADC_RES_12BIT).status);
+    TEST_ASSERT_EQUAL_UINT8(0u, adc.sequence_length);
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sequence(&adc, channels, 4u).status);
+    TEST_ASSERT_EQUAL_UINT8(4u, adc.sequence_length);
+
+    TEST_ASSERT_EQUAL(ADC_OK, init_adc(ADC_RES_12BIT).status);
+    TEST_ASSERT_EQUAL_UINT8(0u, adc.sequence_length);
+    TEST_ASSERT_EQUAL(ADC_TRIGGER_SOFTWARE, adc.trigger);
+}
+
+void test_a_refused_sequence_keeps_the_length_of_the_one_before(void) {
+    const uint8_t good[] = {4u, 1u};
+    const uint8_t bad[] = {4u, 19u, 1u};
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_sequence(&adc, good, 2u).status);
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, adc_sequence(&adc, bad, 3u).status);
+
+    TEST_ASSERT_EQUAL_UINT8(2u, adc.sequence_length);
+}
+
+static void run_scan_tests(void) {
+    RUN_TEST(test_scan_config_turns_on_scan_mode_and_keeps_the_resolution);
+    RUN_TEST(test_scan_config_is_one_pass_per_trigger_and_flags_every_conversion);
+    RUN_TEST(test_scan_config_with_tim8_selects_its_trgo_but_does_not_arm_it);
+    RUN_TEST(test_scan_config_with_the_software_trigger_clears_a_trigger_chosen_before);
+    RUN_TEST(test_scan_config_disarms_a_trigger_that_was_armed);
+    RUN_TEST(test_scan_config_keeps_the_dma_bits);
+    RUN_TEST(test_scan_config_remembers_the_trigger);
+    RUN_TEST(test_scan_config_with_a_trigger_that_does_not_exist_fails_and_writes_nothing);
+    RUN_TEST(test_scan_config_with_null_fails);
+    RUN_TEST(test_arm_sets_the_rising_edge_for_a_timer_trigger_and_keeps_the_rest);
+    RUN_TEST(test_arm_with_the_software_trigger_does_nothing);
+    RUN_TEST(test_disarm_clears_only_the_edge);
+    RUN_TEST(test_dma_request_on_sets_dma_and_dds_and_keeps_the_rest);
+    RUN_TEST(test_dma_request_off_clears_both_and_keeps_the_rest);
+    RUN_TEST(test_data_address_is_the_data_register);
+    RUN_TEST(test_flags_clear_writes_zero_to_the_flags_asked_for_and_one_to_the_others);
+    RUN_TEST(test_the_flag_constants_are_the_status_register_bits);
+    RUN_TEST(test_sequence_remembers_its_length_and_init_forgets_it);
+    RUN_TEST(test_a_refused_sequence_keeps_the_length_of_the_one_before);
+}
+
+
 static void run_clock_internal_and_sample_time_tests(void) {
     RUN_TEST(test_clock_is_the_apb2_clock_divided_by_2_4_6_or_8);
     RUN_TEST(test_common_init_divides_by_4_at_90_mhz_and_writes_the_field);
@@ -839,6 +1037,7 @@ int main(void) {
     run_clock_internal_and_sample_time_tests();
     run_init_and_channel_tests();
     run_start_convert_tests();
+    run_scan_tests();
 
     return UNITY_END();
 }

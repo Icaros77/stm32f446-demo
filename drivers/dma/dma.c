@@ -31,17 +31,21 @@ static bool config_is_valid(const uint8_t index, const Dma_Config *config) {
         && config->channel < CHANNEL_COUNT
         && config->direction <= DMA_DIR_MEMORY_TO_PERIPHERAL
         && config->priority <= DMA_PRIORITY_VERY_HIGH
+        && config->data_size <= DMA_SIZE_32BIT
         && (config->irq & ~IRQ_MASK) == 0u;
 }
 
-// Memory steps up, the peripheral does not, transfers are bytes, the DMA is the flow controller
-// (the count is ours) and the FIFO stays in direct mode: those bits are 0 in a fresh CR.
+// Memory steps up, the peripheral does not, the DMA is the flow controller (the count is ours)
+// and the FIFO stays in direct mode: those bits are 0 in a fresh CR. The item is the same width
+// on both sides.
 [[nodiscard]]
 static uint32_t control_bits(const Dma_Config *config) {
     uint32_t cr = (uint32_t)config->channel << DMA_SxCR_CHSEL_Pos;
 
     cr |= (uint32_t)config->priority << DMA_SxCR_PL_Pos;
     cr |= (uint32_t)config->direction << DMA_SxCR_DIR_Pos;
+    cr |= (uint32_t)config->data_size << DMA_SxCR_PSIZE_Pos;
+    cr |= (uint32_t)config->data_size << DMA_SxCR_MSIZE_Pos;
     cr |= DMA_SxCR_MINC;
     cr |= config->circular ? DMA_SxCR_CIRC : 0u;
     cr |= config->irq;
@@ -80,7 +84,7 @@ Dma_Result_t dma_init(
     return RESULT_OK(DMA_OP_INIT);
 }
 
-Dma_Result_t dma_start(Dma_t *dma, const uintptr_t peripheral, uint8_t *memory, const uint16_t count) {
+Dma_Result_t dma_start(Dma_t *dma, const uintptr_t peripheral, void *memory, const uint16_t count) {
 
     if (dma == nullptr || dma->stream == nullptr || peripheral == 0u || memory == nullptr) {
         return RESULT_FAILED(DMA_OP_START, DMA_ERR_NULL, 0u);
@@ -88,6 +92,16 @@ Dma_Result_t dma_start(Dma_t *dma, const uintptr_t peripheral, uint8_t *memory, 
 
     if (count == 0u) {
         return RESULT_FAILED(DMA_OP_START, DMA_ERR_COUNT, 0u);
+    }
+
+    const uintptr_t item_mask = (1u << dma->config.data_size) - 1u;
+
+    if ((peripheral & item_mask) != 0u) {
+        return RESULT_FAILED(DMA_OP_START, DMA_ERR_ALIGN, peripheral);
+    }
+
+    if (((uintptr_t)memory & item_mask) != 0u) {
+        return RESULT_FAILED(DMA_OP_START, DMA_ERR_ALIGN, (uintptr_t)memory);
     }
 
     if ((dma->stream->CR & DMA_SxCR_EN) != 0u) {

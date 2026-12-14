@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "dma_ring.h"
 #include "ring_buffer.h"
 #include "uart.h"
 #include "uart_dma.h"
@@ -64,10 +65,7 @@ typedef enum : uint8_t {
 typedef struct {
     Uart_Dma_t *pair;               // the UART with its two streams
     uint8_t *rx_buffer;             // the circular buffer the receive stream fills
-    uint32_t rx_size;               // a power of two, 2 .. 32768
-    uint32_t rx_consumed;           // how many bytes serial_read has taken in all (free-running)
-    _Atomic uint32_t rx_floor;      // how many bytes the stream has certainly written, in whole
-                                    // halves of the buffer: the stream interrupt adds to it
+    Dma_Ring rx_ring;               // what the stream has written and serial_read has taken
     uint32_t tx_piece;              // the length of the transfer that is running
     atomic_flag tx_active;          // set while a transfer runs: whoever sets it starts the next
 } Serial_Dma_t;
@@ -99,7 +97,9 @@ Serial_Result_t serial_init(
 // `rx_storage` is the circular buffer the stream writes into, so it is the receive ring: its
 // size has to be a power of two from 2 to 32768 (the stream's count register is 16 bits, and
 // the two halves have to be equal). `tx_size` the same. SERIAL_ERR_DMA when `dma` lacks one of
-// the streams or the receive stream would not start, with the UART_DMA_STATUS as the code.
+// the streams, the receive stream would not start (the code is the UART_DMA_STATUS), or the
+// receive stream is not set up to be followed (the code is a set of DMA_RING_BAD_*: it has to be
+// circular with the half and full transfer interrupts on).
 //
 // Starts receiving at once. The stream interrupts are the binary's: call serial_dma_rx_irq and
 // serial_dma_tx_irq from them, and serial_irq from the USART's, which in this mode only counts

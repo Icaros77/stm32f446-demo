@@ -66,18 +66,18 @@ add_unity_test(gpio
 )
 
 add_unity_test(board
-        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma1.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_adc1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma.c ${FW}/board/board_dma1.c ${FW}/board/board_dma2.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_adc1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
         INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
         ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
         ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include ${FW}/drivers/adc/include
-        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 uart_dma_init rcc_enable_adc1 gpio_set_analog adc_common_init adc_init adc_sample_time
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 rcc_enable_dma2 uart_dma_init rcc_enable_adc1 gpio_set_analog adc_common_init adc_init adc_sample_time
 )
 
 add_unity_test(app
-        SOURCES ${FW}/app/app.c ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c
+        SOURCES ${FW}/app/app.c ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c
         ${FW}/drivers/mpu6050/mpu6050.c ${FW}/drivers/pwm/pwm.c ${FW}/drivers/servo/servo.c
         ${FW}/common/ring_buffer.c ${FW}/common/common.c
-        INCLUDES ${FW}/app/include ${FW}/common/include ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include
+        INCLUDES ${FW}/app/include ${FW}/common/include ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include
         ${FW}/drivers/i2c/include ${FW}/drivers/mpu6050/include ${FW}/drivers/pwm/include ${FW}/drivers/servo/include
         WRAPS i2c_read_regs i2c_write_reg
 )
@@ -107,27 +107,27 @@ add_unity_test(uart
 )
 
 add_unity_test(serial
-        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
         WRAPS uart_irq_disable
 )
 
 # serial's DMA mode runs the real uart_dma, uart and dma drivers on fake registers; uart_dma_tx_start and
 # ring_buffer_peek are wrapped to see which piece was handed to the stream and to play the writer in a race
 add_unity_test(serial_dma
-        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
-        WRAPS uart_dma_tx_start ring_buffer_peek uart_dma_rx_head
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS uart_dma_tx_start ring_buffer_peek dma_remaining
 )
 
 add_unity_test(serial_rx
-        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
 )
 
 add_unity_test(serial_tx
-        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
-        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma/include ${FW}/common/include
+        SOURCES ${FW}/serial/serial.c ${FW}/serial/serial_dma.c ${FW}/drivers/uart_dma/uart_dma.c ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/drivers/uart/uart.c ${FW}/common/common.c ${FW}/common/ring_buffer.c
+        INCLUDES ${FW}/serial/include ${FW}/drivers/uart/include ${FW}/drivers/uart_dma/include ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
 )
 
 add_unity_test(rcc_clocks
@@ -169,6 +169,19 @@ add_unity_test(uart_dma
         WRAPS dma_start common_wait_for
 )
 
+# adc_dma runs the real adc and dma drivers on fake registers; dma_start, adc_trigger_arm and common_wait_for
+# are wrapped only to note what CR2 held at the moment (the order of start and stop is the point)
+add_unity_test(adc_dma
+        SOURCES ${FW}/drivers/adc_dma/adc_dma.c ${FW}/drivers/adc/adc.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/adc_dma/include ${FW}/drivers/adc/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS dma_start adc_trigger_arm common_wait_for
+)
+
+add_unity_test(timer_trigger
+        SOURCES ${FW}/drivers/timer_trigger/timer_trigger.c
+        INCLUDES ${FW}/drivers/timer_trigger/include
+)
+
 # adc_convert waits for the end of the conversion: common_wait_for is replaced by a scripted fake (see the test)
 add_unity_test(adc
         SOURCES ${FW}/drivers/adc/adc.c
@@ -186,6 +199,13 @@ add_unity_test(adc_monitor
         SOURCES ${FW}/app/adc_monitor.c ${FW}/drivers/adc/adc_units.c ${FW}/common/common.c
         INCLUDES ${FW}/app/include ${FW}/drivers/adc/include ${FW}/common/include
         WRAPS adc_convert adc_internal_select
+)
+
+# dma_ring on the real dma driver and fake registers; dma_remaining is wrapped to run a hook right after the position is read
+add_unity_test(dma_ring
+        SOURCES ${FW}/drivers/dma_ring/dma_ring.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS dma_remaining
 )
 
 add_unity_test(ring_buffer
