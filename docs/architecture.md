@@ -49,7 +49,7 @@ Each layer talks only to the one below it.
   `board_i2c1`, `board_pwm`, ...) so a binary links only what it starts. The bootloader
   never links the I2C or PWM wiring. Board owns no peripheral state: the caller passes in the
   handle to fill. The one thing it remembers is a claim flag for each peripheral with a fixed
-  role (USART2, I2C1, TIM2, ADC1) and for each DMA1 and DMA2 stream, so a second init answers
+  role (USART2, I2C1, TIM2, ADC1, ADC2) and for each DMA1 and DMA2 stream, so a second init answers
   `BOARD_ERR_TAKEN` and cannot create a second handle on the same registers. A stream belongs to
   whoever takes it first, which is how two peripherals are stopped from sharing one.
 - **serial** is a byte stream on top of one `Uart_t`: a receive ring, a transmit ring, the

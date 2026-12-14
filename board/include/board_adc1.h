@@ -7,15 +7,8 @@
 
 #include "adc.h"
 #include "board.h"
+#include "board_adc.h"
 #include "rcc.h"
-
-// One channel to use: its number, and how long it is sampled. The board knows which pin a channel
-// is on (a fact of the chip); the caller knows what is connected to it, and so how long the
-// signal needs to settle.
-typedef struct {
-    uint8_t channel;                // 0 .. 15: the pins PA0..PA7, PB0, PB1, PC0..PC5; 17 and 18: internal
-    ADC_SAMPLE_TIME sample_time;
-} Board_Adc_Channel;
 
 typedef struct {
     Adc_Config adc;                 // the resolution

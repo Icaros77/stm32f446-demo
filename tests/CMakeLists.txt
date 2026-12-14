@@ -66,11 +66,11 @@ add_unity_test(gpio
 )
 
 add_unity_test(board
-        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma.c ${FW}/board/board_dma1.c ${FW}/board/board_dma2.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_adc1.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
+        SOURCES ${FW}/board/board_clock.c ${FW}/board/board_led.c ${FW}/board/board_button.c ${FW}/board/board_usart2.c ${FW}/board/board_i2c1.c ${FW}/board/board_pwm.c ${FW}/board/board_dma.c ${FW}/board/board_dma1.c ${FW}/board/board_dma2.c ${FW}/board/board_usart2_dma.c ${FW}/board/board_adc.c ${FW}/board/board_adc1.c ${FW}/board/board_adc2_scan.c ${FW}/board/board_mco1.c ${FW}/board/board_fail.c ${FW}/drivers/pwm/pwm.c
         INCLUDES ${FW}/board/include ${FW}/board ${FW}/common/include ${FW}/drivers/rcc/include ${FW}/drivers/gpio/include
         ${FW}/drivers/uart/include ${FW}/drivers/i2c/include ${FW}/drivers/pwm/include ${FW}/drivers/systick/include
-        ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include ${FW}/drivers/adc/include
-        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 rcc_enable_dma2 uart_dma_init rcc_enable_adc1 gpio_set_analog adc_common_init adc_init adc_sample_time
+        ${FW}/drivers/dma/include ${FW}/drivers/uart_dma/include ${FW}/drivers/adc/include ${FW}/drivers/adc_dma/include ${FW}/drivers/timer_trigger/include
+        WRAPS rcc_enable_gpioa rcc_enable_gpiob rcc_enable_gpioc rcc_enable_usart2 rcc_enable_i2c1 rcc_enable_tim2 rcc_mco1_enable rcc_clock_init systick_init gpio_set_output gpio_write gpio_set_alternate gpio_set_speed gpio_set_pull gpio_set_output_type gpio_is_set_low uart_init i2c_init pwm_init dma_init rcc_enable_dma1 rcc_enable_dma2 uart_dma_init rcc_enable_adc1 gpio_set_analog adc_common_init adc_init adc_sample_time rcc_enable_adc2 rcc_enable_tim8 adc_common_verify adc_sequence adc_scan_config timer_trigger_init adc_dma_init
 )
 
 add_unity_test(app

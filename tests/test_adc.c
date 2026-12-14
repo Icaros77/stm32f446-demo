@@ -931,6 +931,85 @@ void test_a_refused_sequence_keeps_the_length_of_the_one_before(void) {
     TEST_ASSERT_EQUAL_UINT8(2u, adc.sequence_length);
 }
 
+/* ---- adc_common_verify ---------------------------------------------------
+ * ADCPRE is bits 17:16 of CCR (/2 0, /4 0x00010000, /6 0x00020000, /8 0x00030000). At 90 MHz:
+ * /2 is 45 MHz (over the 36 MHz limit), /4 22.5 MHz, /6 15 MHz, /8 11.25 MHz. */
+
+void test_verify_passes_when_the_field_is_what_is_expected(void) {
+    common.CCR = 0x00010000u;
+
+    const Adc_Result_t result = adc_common_verify(&common, ADC_PRESCALER_DIV4, APB2_HZ);
+
+    TEST_ASSERT_EQUAL(ADC_OK, result.status);
+    TEST_ASSERT_EQUAL(ADC_OP_COMMON_VERIFY, result.operation);
+}
+
+void test_verify_passes_for_each_divider_that_gives_a_legal_clock(void) {
+    common.CCR = 0x00020000u;
+    TEST_ASSERT_EQUAL(ADC_OK, adc_common_verify(&common, ADC_PRESCALER_DIV6, APB2_HZ).status);
+
+    common.CCR = 0x00030000u;
+    TEST_ASSERT_EQUAL(ADC_OK, adc_common_verify(&common, ADC_PRESCALER_DIV8, APB2_HZ).status);
+}
+
+void test_verify_refuses_a_different_divider_and_says_which_one_is_there(void) {
+    common.CCR = 0x00030000u;                        // /8
+
+    const Adc_Result_t result = adc_common_verify(&common, ADC_PRESCALER_DIV4, APB2_HZ);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_PRESCALER_DIV8, result.code);
+}
+
+void test_verify_sees_the_reset_value_as_a_divider_that_was_never_set(void) {
+    common.CCR = 0u;                                 // reset: /2
+
+    const Adc_Result_t result = adc_common_verify(&common, ADC_PRESCALER_DIV4, APB2_HZ);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(ADC_PRESCALER_DIV2, result.code);
+}
+
+void test_verify_refuses_an_expected_divider_that_is_too_fast_even_when_it_matches(void) {
+    common.CCR = 0u;                                 // /2 is there, and is what is asked for
+
+    const Adc_Result_t result = adc_common_verify(&common, ADC_PRESCALER_DIV2, APB2_HZ);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(45000000u, result.code);
+}
+
+void test_verify_allows_exactly_36_mhz(void) {
+    common.CCR = 0u;                                 // /2 of 72 MHz
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_common_verify(&common, ADC_PRESCALER_DIV2, 72000000u).status);
+}
+
+void test_verify_ignores_the_other_ccr_bits(void) {
+    common.CCR = CCR_TSVREFE | CCR_VBATE | 0x00010000u;
+
+    TEST_ASSERT_EQUAL(ADC_OK, adc_common_verify(&common, ADC_PRESCALER_DIV4, APB2_HZ).status);
+}
+
+void test_verify_writes_nothing(void) {
+    ADC_Common_TypeDef before;
+    common.CCR = 0x00A10000u;
+    memcpy(&before, &common, sizeof common);
+
+    (void)adc_common_verify(&common, ADC_PRESCALER_DIV8, APB2_HZ);
+    (void)adc_common_verify(&common, ADC_PRESCALER_DIV4, APB2_HZ);
+
+    TEST_ASSERT_EQUAL_MEMORY(&before, &common, sizeof common);
+}
+
+void test_verify_refuses_a_divider_the_chip_does_not_have_and_null(void) {
+    const Adc_Result_t result = adc_common_verify(&common, (ADC_PRESCALER)4, APB2_HZ);
+
+    TEST_ASSERT_EQUAL(ADC_ERR_CONFIG, result.status);
+    TEST_ASSERT_EQUAL_UINT32(4u, result.code);
+    TEST_ASSERT_EQUAL(ADC_ERR_NULL, adc_common_verify(nullptr, ADC_PRESCALER_DIV4, APB2_HZ).status);
+}
+
 static void run_scan_tests(void) {
     RUN_TEST(test_scan_config_turns_on_scan_mode_and_keeps_the_resolution);
     RUN_TEST(test_scan_config_is_one_pass_per_trigger_and_flags_every_conversion);
@@ -951,6 +1030,15 @@ static void run_scan_tests(void) {
     RUN_TEST(test_the_flag_constants_are_the_status_register_bits);
     RUN_TEST(test_sequence_remembers_its_length_and_init_forgets_it);
     RUN_TEST(test_a_refused_sequence_keeps_the_length_of_the_one_before);
+    RUN_TEST(test_verify_passes_when_the_field_is_what_is_expected);
+    RUN_TEST(test_verify_passes_for_each_divider_that_gives_a_legal_clock);
+    RUN_TEST(test_verify_refuses_a_different_divider_and_says_which_one_is_there);
+    RUN_TEST(test_verify_sees_the_reset_value_as_a_divider_that_was_never_set);
+    RUN_TEST(test_verify_refuses_an_expected_divider_that_is_too_fast_even_when_it_matches);
+    RUN_TEST(test_verify_allows_exactly_36_mhz);
+    RUN_TEST(test_verify_ignores_the_other_ccr_bits);
+    RUN_TEST(test_verify_writes_nothing);
+    RUN_TEST(test_verify_refuses_a_divider_the_chip_does_not_have_and_null);
 }
 
 

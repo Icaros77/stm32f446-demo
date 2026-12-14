@@ -27,6 +27,15 @@ The logging layer is postponed on purpose.
       stream, the clock and the NVIC line (11 tests each). The steps are written once, in
       `board_dma.c`; the two files hold what is different (registers, NVIC lines, clock). DMA2
       is the one ADC1 is served by.
+- [x] `board_adc2_scan`: the mic path in one call. ADC2 reads a list of pins at a fixed rate
+      (TIM8 TRGO as the trigger) and DMA2 stream 2 fills the caller's buffer; it brings up the
+      parts and starts none of them. ADC2 and not ADC1 because ADC1 reads the internal channels
+      once a second, and an ADC does one sequence at a time. The three ADCs share one divider
+      (`ADCPRE` in `CCR`): the scan does not set it, `adc_common_verify` checks it is what the
+      config says and refuses otherwise, so ADC1 has to be brought up first. 26 board tests, 9 for
+      the check, 7 for the clock enables; ADC2 on DMA2 stream 2 channel 1 is from memory, to be
+      checked against RM0390. The channel-to-pin code is shared with `board_adc1` (`board_adc.c`).
+      TIM8 has no claim of its own yet (nothing else uses it).
 - [ ] **DMA for the UART.** Done and host-tested: the `uart` hooks (`uart_dma_enable` /
       `_disable`, EIE tied to RX, `uart_data_address`), the `uart_dma` driver that pairs a UART
       with its streams, `board_usart2_dma_init` (stream 5 is RX and stream 6 is TX, channel 4;
@@ -132,8 +141,8 @@ The logging layer is postponed on purpose.
       output sits at about 1.25 V with up to 2 Vpp (from memory: check its page), so the signal
       uses about 11 of the 12 bits; an RC low-pass of about 7 kHz in front of the pin keeps what
       is above 8 kHz from folding into the voice. Steps: `dma_ring`, `board_dma2`, the ADC scan
-      and trigger bits, a timer-trigger driver for TIM8, `adc_dma` (all done), the board wiring
-      (next: `rcc_enable_tim8`, a claim for TIM8, DMA2 stream 0, `board_adc1` taking them), a mic lib
+      and trigger bits, a timer-trigger driver for TIM8, `adc_dma`, the board wiring (`board_adc2_scan`;
+      all done), the interrupt handler for DMA2 stream 2 (`startup.c` still has the default one), a mic lib
       (DC offset, RMS, peak, clipping), the framed audio packets (sequence number, rate, CRC32)
       with the DMA serial mode wired into `main.c`, and a `record` command in the Rust CLI that
       writes a 16 kHz mono 16-bit WAV file.
