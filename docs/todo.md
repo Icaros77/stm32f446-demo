@@ -115,6 +115,15 @@ The logging layer is postponed on purpose.
       a check that both addresses suit it; 53 tests), and extracting `dma_ring` from
       `serial_dma` (done, see above), so the UART's DMA mode and the ADC scan sit on the same
       tested code.
+      **Done and host-tested** (`adc_dma` 38 tests, `timer_trigger` 25 tests, and the scan,
+      trigger and DMA-request functions of `adc`, 19 of its 87 tests): the scan paired with its
+      stream, and the TIM8 TRGO that sets the sample rate. Not on the board yet. Confirmed: after an overrun the ADC refuses the rest of
+      the transfer and every later one, until the DMA requests are turned off and on with the flag
+      cleared (`adc_dma_recover`). Still to check against RM0390: the DDS and EOCS settings.
+      The timer clock (for `timer_trigger`) is: with `TIMPRE` = 0, the bus clock when its
+      prescaler is 1 and twice it otherwise; with `TIMPRE` = 1, the HCLK when the prescaler is 1,
+      2 or 4 and four times the bus clock above that. At 90 MHz on APB2 (prescaler 2) and
+      `TIMPRE` = 0, TIM8 runs at 180 MHz. `pwm_timer_clock_hz` assumes `TIMPRE` = 0 (see below).
       **First use of the scan: a MAX9814 microphone, recorded live.** Decided: 16 kHz (what the
       speech models on the Pi 5 expect), 16-bit samples, streamed live and not limited to a few
       seconds (the model has to hear the silences too), at 921600 baud (900000 would also work
@@ -123,7 +132,8 @@ The logging layer is postponed on purpose.
       output sits at about 1.25 V with up to 2 Vpp (from memory: check its page), so the signal
       uses about 11 of the 12 bits; an RC low-pass of about 7 kHz in front of the pin keeps what
       is above 8 kHz from folding into the voice. Steps: `dma_ring`, `board_dma2`, the ADC scan
-      and trigger bits, a timer-trigger driver for TIM8, `adc_dma`, the board wiring, a mic lib
+      and trigger bits, a timer-trigger driver for TIM8, `adc_dma` (all done), the board wiring
+      (next: `rcc_enable_tim8`, a claim for TIM8, DMA2 stream 0, `board_adc1` taking them), a mic lib
       (DC offset, RMS, peak, clipping), the framed audio packets (sequence number, rate, CRC32)
       with the DMA serial mode wired into `main.c`, and a `record` command in the Rust CLI that
       writes a 16 kHz mono 16-bit WAV file.

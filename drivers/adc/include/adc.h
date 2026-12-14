@@ -33,6 +33,7 @@ typedef enum : uint8_t {
     ADC_OP_SAMPLE_TIME,
     ADC_OP_SEQUENCE,
     ADC_OP_CONVERT,
+    ADC_OP_SCAN,
 } ADC_OP;
 
 // status: the outcome. When it is not ADC_OK:
@@ -111,6 +112,17 @@ constexpr uintptr_t ADC_VREFINT_CAL_ADDRESS = 0x1FFF7A2Au;
 constexpr uintptr_t ADC_TS_CAL1_ADDRESS = 0x1FFF7A2Cu;
 constexpr uintptr_t ADC_TS_CAL2_ADDRESS = 0x1FFF7A2Eu;
 
+// What starts a conversion (the EXTSEL field of CR2, with EXTEN for the edge). Only the sources
+// this project uses are here; the others are added when something needs them.
+typedef enum : uint8_t {
+    ADC_TRIGGER_SOFTWARE = 0u,      // adc_start
+    ADC_TRIGGER_TIM8_TRGO,          // the rising edge of TIM8's TRGO output (EXTSEL = 0b1110)
+} ADC_TRIGGER;
+
+// The bits of the status register, as adc_flags() returns them
+constexpr uint32_t ADC_FLAG_EOC = 1u << 1;          // end of a conversion
+constexpr uint32_t ADC_FLAG_OVERRUN = 1u << 5;      // a result was lost
+
 typedef struct {
     ADC_RESOLUTION resolution;
 } Adc_Config;
@@ -119,6 +131,8 @@ typedef struct {
     ADC_TypeDef *regs;
     ADC_Common_TypeDef *common;     // the block all the ADCs share: the clock and the internal channels
     uint32_t pclk2_hz;              // the APB2 clock the ADC clock is divided from
+    uint8_t sequence_length;        // how many conversions adc_sequence set up: 0 until it has
+    ADC_TRIGGER trigger;            // what adc_scan_config chose
     Adc_Config config;
 } Adc_t;
 
@@ -187,5 +201,30 @@ uint16_t adc_read(Adc_t *adc);
 // ADC_ERR_OVERRUN if a result was lost. `out` is only written on ADC_OK.
 [[nodiscard]]
 Adc_Result_t adc_convert(Adc_t *adc, uint8_t channel, uint16_t *out, uint32_t countdown);
+
+/* ---- scan with a trigger and DMA (a sketch: not tested yet) --------------- */
+
+// Scan mode: one trigger converts the whole sequence (adc_sequence), once, and the ADC then waits for
+// the next trigger. The end-of-conversion flag is raised after each conversion and not only after
+// the last, so a lost result is seen as an overrun. `trigger` says what starts the sequence; the
+// ADC does not obey it until adc_trigger_arm. ADC_ERR_CONFIG for a trigger that does not exist.
+[[nodiscard]]
+Adc_Result_t adc_scan_config(Adc_t *adc, ADC_TRIGGER trigger);
+
+// Lets the trigger chosen in adc_scan_config start the sequence / stops it from doing so. A
+// conversion already running finishes. Nothing to do for the software trigger.
+void adc_trigger_arm(Adc_t *adc);
+void adc_trigger_disarm(Adc_t *adc);
+
+// Has the ADC raise a DMA request after every conversion, and keep raising them for as long as the
+// stream is circular (the DDS bit: without it the requests stop after the stream's first lap).
+void adc_dma_request(Adc_t *adc, bool on);
+
+// The address of the data register, for the DMA stream.
+[[nodiscard]]
+uintptr_t adc_data_address(const Adc_t *adc);
+
+// Clears the given flags (a set of ADC_FLAG_*) and leaves the others.
+void adc_flags_clear(Adc_t *adc, uint32_t flags);
 
 #endif //BLINK_ADC_H

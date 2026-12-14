@@ -32,7 +32,7 @@ virtual COM port (`/dev/ttyACM0`), so the upload tool needs only a USB cable.
               |
             board  (wiring: pins, clocks, which peripheral)
               |
-           drivers (rcc gpio uart dma dma_ring uart_dma adc i2c pwm systick flash fault mpu6050 servo)
+           drivers (rcc gpio uart dma dma_ring uart_dma adc adc_dma timer_trigger i2c pwm systick flash fault mpu6050 servo)
               |
            regs / CMSIS headers
 

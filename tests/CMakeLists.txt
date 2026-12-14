@@ -169,6 +169,19 @@ add_unity_test(uart_dma
         WRAPS dma_start common_wait_for
 )
 
+# adc_dma runs the real adc and dma drivers on fake registers; dma_start, adc_trigger_arm and common_wait_for
+# are wrapped only to note what CR2 held at the moment (the order of start and stop is the point)
+add_unity_test(adc_dma
+        SOURCES ${FW}/drivers/adc_dma/adc_dma.c ${FW}/drivers/adc/adc.c ${FW}/drivers/dma/dma.c ${FW}/common/common.c
+        INCLUDES ${FW}/drivers/adc_dma/include ${FW}/drivers/adc/include ${FW}/drivers/dma/include ${FW}/common/include
+        WRAPS dma_start adc_trigger_arm common_wait_for
+)
+
+add_unity_test(timer_trigger
+        SOURCES ${FW}/drivers/timer_trigger/timer_trigger.c
+        INCLUDES ${FW}/drivers/timer_trigger/include
+)
+
 # adc_convert waits for the end of the conversion: common_wait_for is replaced by a scripted fake (see the test)
 add_unity_test(adc
         SOURCES ${FW}/drivers/adc/adc.c

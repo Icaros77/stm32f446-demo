@@ -136,6 +136,8 @@ Adc_Result_t adc_init(
     out->regs = regs;
     out->common = common;
     out->pclk2_hz = pclk2_hz;
+    out->sequence_length = 0u;
+    out->trigger = ADC_TRIGGER_SOFTWARE;
     out->config = *config;
 
     return RESULT_OK(ADC_OP_INIT);
@@ -197,6 +199,7 @@ Adc_Result_t adc_sequence(Adc_t *adc, const uint8_t *channels, const uint8_t cou
     adc->regs->SQR1 = sqr[0] | ((uint32_t)(count - 1u) << ADC_SQR1_L_Pos);
     adc->regs->SQR2 = sqr[1];
     adc->regs->SQR3 = sqr[2];
+    adc->sequence_length = count;
 
     return RESULT_OK(ADC_OP_SEQUENCE);
 }
@@ -241,4 +244,63 @@ Adc_Result_t adc_convert(Adc_t *adc, const uint8_t channel, uint16_t *out, const
     *out = adc_read(adc);
 
     return RESULT_OK(ADC_OP_CONVERT);
+}
+
+/* ---- scan with a trigger and DMA (a sketch: not tested yet) ---------------- */
+
+constexpr uint32_t EXTSEL_TIM8_TRGO = 0xEu;         // RM0390: 0b1110
+constexpr uint32_t EXTEN_RISING_EDGE = 0x1u;
+
+Adc_Result_t adc_scan_config(Adc_t *adc, const ADC_TRIGGER trigger) {
+
+    if (adc == nullptr) {
+        return RESULT_FAILED(ADC_OP_SCAN, ADC_ERR_NULL, 0u);
+    }
+
+    if (trigger > ADC_TRIGGER_TIM8_TRGO) {
+        return RESULT_FAILED(ADC_OP_SCAN, ADC_ERR_CONFIG, trigger);
+    }
+
+    adc->regs->CR1 |= ADC_CR1_SCAN;
+
+    // not continuous: the sequence runs once per trigger. The trigger itself stays unarmed (EXTEN 0)
+    uint32_t cr2 = adc->regs->CR2 & ~(uint32_t)(ADC_CR2_CONT_Msk | ADC_CR2_EXTSEL_Msk | ADC_CR2_EXTEN_Msk);
+    cr2 |= ADC_CR2_EOCS_Msk;
+
+    if (trigger == ADC_TRIGGER_TIM8_TRGO) {
+        cr2 |= EXTSEL_TIM8_TRGO << ADC_CR2_EXTSEL_Pos;
+    }
+
+    adc->regs->CR2 = cr2;
+    adc->trigger = trigger;
+
+    return RESULT_OK(ADC_OP_SCAN);
+}
+
+void adc_trigger_arm(Adc_t *adc) {
+
+    if (adc->trigger != ADC_TRIGGER_SOFTWARE) {
+        adc->regs->CR2 |= EXTEN_RISING_EDGE << ADC_CR2_EXTEN_Pos;
+    }
+}
+
+void adc_trigger_disarm(Adc_t *adc) {
+    adc->regs->CR2 &= ~(uint32_t)ADC_CR2_EXTEN_Msk;
+}
+
+void adc_dma_request(Adc_t *adc, const bool on) {
+
+    if (on) {
+        adc->regs->CR2 |= ADC_CR2_DMA_Msk | ADC_CR2_DDS_Msk;
+    } else {
+        adc->regs->CR2 &= ~(uint32_t)(ADC_CR2_DMA_Msk | ADC_CR2_DDS_Msk);
+    }
+}
+
+uintptr_t adc_data_address(const Adc_t *adc) {
+    return (uintptr_t)&adc->regs->DR;
+}
+
+void adc_flags_clear(Adc_t *adc, const uint32_t flags) {
+    adc->regs->SR = ~flags;                 // the flags clear by writing 0, a 1 leaves the flag alone
 }
