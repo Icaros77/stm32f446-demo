@@ -68,6 +68,34 @@ size_t common_format_i32(int32_t value, char *buf, size_t cap) {
     return pos;
 }
 
+bool common_format_field(
+    char *buf, const size_t cap, size_t *pos, const char *name, const int32_t value, const char separator
+) {
+
+    if (buf == nullptr || pos == nullptr || name == nullptr) {
+        return false;
+    }
+
+    for (; *name != '\0'; name++) {
+        if (*pos >= cap) {
+            return false;
+        }
+
+        buf[(*pos)++] = *name;
+    }
+
+    const size_t written = common_format_i32(value, &buf[*pos], cap - *pos);
+
+    if (written == 0u || *pos + written >= cap) {            // the separator has to fit as well
+        return false;
+    }
+
+    *pos += written;
+    buf[(*pos)++] = separator;
+
+    return true;
+}
+
 [[nodiscard]]
 uint32_t common_crc32(const uint8_t *data, const size_t len) {
     return common_crc32_update(0, data, len);

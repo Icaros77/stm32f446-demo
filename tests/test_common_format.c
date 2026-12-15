@@ -121,6 +121,93 @@ static void test_successive_calls_build_a_line(void) {
     TEST_ASSERT_EQUAL_MEMORY("ax=-62 az=1041\n", line, 15);
 }
 
+/* ---- common_format_field: "name", the number, the separator, one field of a line ---- */
+
+static void test_field_is_the_name_the_number_and_the_separator(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "vdda=", 3300, ' '));
+
+    TEST_ASSERT_EQUAL_UINT32(10u, pos);
+    TEST_ASSERT_EQUAL_MEMORY("vdda=3300 ", buf, 10u);
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[10]);              // no terminator, nothing past it
+}
+
+static void test_field_with_a_negative_number(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "t=", -273, '\n'));
+
+    TEST_ASSERT_EQUAL_UINT32(7u, pos);
+    TEST_ASSERT_EQUAL_MEMORY("t=-273\n", buf, 7u);
+}
+
+static void test_field_with_an_empty_name_is_just_the_number_and_the_separator(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "", 42, ','));
+
+    TEST_ASSERT_EQUAL_UINT32(3u, pos);
+    TEST_ASSERT_EQUAL_MEMORY("42,", buf, 3u);
+}
+
+static void test_fields_continue_where_the_last_one_ended(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "a=", 1, ' '));
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "b=", -2, ' '));
+    TEST_ASSERT_TRUE(common_format_field(buf, sizeof buf, &pos, "c=", 30, '\n'));
+
+    TEST_ASSERT_EQUAL_UINT32(14u, pos);
+    TEST_ASSERT_EQUAL_MEMORY("a=1 b=-2 c=30\n", buf, 14u);
+}
+
+static void test_field_that_fills_the_buffer_exactly_fits(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_TRUE(common_format_field(buf, 6u, &pos, "ab=", 12, '!'));       // 3 + 2 + 1
+
+    TEST_ASSERT_EQUAL_UINT32(6u, pos);
+    TEST_ASSERT_EQUAL_MEMORY("ab=12!", buf, 6u);
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[6]);
+}
+
+static void test_field_whose_separator_does_not_fit_fails(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_FALSE(common_format_field(buf, 5u, &pos, "ab=", 12, '!'));      // the digits fit, the '!' does not
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[5]);
+}
+
+static void test_field_whose_number_does_not_fit_fails(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_FALSE(common_format_field(buf, 4u, &pos, "ab=", 12, '!'));
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[4]);
+}
+
+static void test_field_whose_name_does_not_fit_fails(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_FALSE(common_format_field(buf, 3u, &pos, "abcdef=", 1, '!'));
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[3]);
+}
+
+static void test_field_after_a_line_that_is_nearly_full_fails_without_writing_past_the_buffer(void) {
+    size_t pos = 28u;
+
+    TEST_ASSERT_FALSE(common_format_field(buf, 32u, &pos, "xyz=", 12345, ' '));
+}
+
+static void test_field_with_a_null_argument_fails(void) {
+    size_t pos = 0u;
+
+    TEST_ASSERT_FALSE(common_format_field(nullptr, sizeof buf, &pos, "a=", 1, ' '));
+    TEST_ASSERT_FALSE(common_format_field(buf, sizeof buf, nullptr, "a=", 1, ' '));
+    TEST_ASSERT_FALSE(common_format_field(buf, sizeof buf, &pos, nullptr, 1, ' '));
+    TEST_ASSERT_EQUAL_HEX8(FILL, (uint8_t)buf[0]);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_zero);
@@ -146,5 +233,15 @@ int main(void) {
     RUN_TEST(test_zero_capacity_returns_zero);
     RUN_TEST(test_null_buffer_returns_zero);
     RUN_TEST(test_successive_calls_build_a_line);
+    RUN_TEST(test_field_is_the_name_the_number_and_the_separator);
+    RUN_TEST(test_field_with_a_negative_number);
+    RUN_TEST(test_field_with_an_empty_name_is_just_the_number_and_the_separator);
+    RUN_TEST(test_fields_continue_where_the_last_one_ended);
+    RUN_TEST(test_field_that_fills_the_buffer_exactly_fits);
+    RUN_TEST(test_field_whose_separator_does_not_fit_fails);
+    RUN_TEST(test_field_whose_number_does_not_fit_fails);
+    RUN_TEST(test_field_whose_name_does_not_fit_fails);
+    RUN_TEST(test_field_after_a_line_that_is_nearly_full_fails_without_writing_past_the_buffer);
+    RUN_TEST(test_field_with_a_null_argument_fails);
     return UNITY_END();
 }

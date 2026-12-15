@@ -148,30 +148,6 @@ Adc_Monitor_Result_t adc_monitor_compute(
     return RESULT_OK();
 }
 
-// "name=" and the number, then `separator`; false when it does not fit
-[[nodiscard]]
-static bool append_field(char *buf, const size_t cap, size_t *pos, const char *name, const int32_t value, const char separator) {
-
-    for (; *name != '\0'; name++) {
-        if (*pos >= cap) {
-            return false;
-        }
-
-        buf[(*pos)++] = *name;
-    }
-
-    const size_t written = common_format_i32(value, &buf[*pos], cap - *pos);
-
-    if (written == 0u || *pos + written >= cap) {            // the separator has to fit as well
-        return false;
-    }
-
-    *pos += written;
-    buf[(*pos)++] = separator;
-
-    return true;
-}
-
 size_t adc_monitor_format_line(const Adc_Reading_t *reading, char *buf, const size_t cap) {
 
     if (reading == nullptr || buf == nullptr) {
@@ -180,10 +156,10 @@ size_t adc_monitor_format_line(const Adc_Reading_t *reading, char *buf, const si
 
     size_t pos = 0u;
 
-    if (!append_field(buf, cap, &pos, "vdda=", (int32_t)reading->vdda_mv, ' ')
-        || !append_field(buf, cap, &pos, "pot=", (int32_t)reading->potentiometer_mv, ' ')
-        || !append_field(buf, cap, &pos, "temp=", reading->temperature_mdegc, ' ')
-        || !append_field(buf, cap, &pos, "temp_ds=", reading->temperature_datasheet_mdegc, '\n')) {
+    if (!common_format_field(buf, cap, &pos, "vdda=", (int32_t)reading->vdda_mv, ' ')
+        || !common_format_field(buf, cap, &pos, "pot=", (int32_t)reading->potentiometer_mv, ' ')
+        || !common_format_field(buf, cap, &pos, "temp=", reading->temperature_mdegc, ' ')
+        || !common_format_field(buf, cap, &pos, "temp_ds=", reading->temperature_datasheet_mdegc, '\n')) {
         return 0u;
     }
 
