@@ -34,8 +34,13 @@ The logging layer is postponed on purpose.
       stop, ring from 0, start again, with the counts kept: `dropped`, `dma_errors`, `overruns`,
       `recoveries`), `mic_read`. `adc_dma_recover` is not used by it: the ring has to be back at 0
       between the stop and the start. 44 tests. And `mic_level`: offset, RMS, peak and clipping
-      of a block of samples, pure arithmetic (17 tests). Not wired into `main.c` yet: that needs
-      `DMA2_Stream2_IRQHandler` (the vector table is ready for it) and the packets.
+      of a block of samples, pure arithmetic (17 tests). `mic_report`: the loudest
+      levels over a second and the counts as one line (14 tests), with `common_format_field`
+      (moved from `adc_monitor`, 10 tests). **Wired into `main.c`**: ADC2 channel 4 (A2), 16 kHz,
+      1024-sample buffer, `DMA2_Stream2_IRQHandler` -> `mic_irq`, `mic_service` and the levels
+      line (`mic_mean= mic_rms= mic_peak= mic_clip= blocks= drop= err= ovr= rec=`) once a second
+      on the serial port. The `FAIL_*` blink codes now start at 13 (BOARD_STATUS goes to 12).
+      Not on the board yet. Next: the packets.
 - [x] `board_adc2_scan`: the mic path in one call. ADC2 reads a list of pins at a fixed rate
       (TIM8 TRGO as the trigger) and DMA2 stream 2 fills the caller's buffer; it brings up the
       parts and starts none of them. ADC2 and not ADC1 because ADC1 reads the internal channels

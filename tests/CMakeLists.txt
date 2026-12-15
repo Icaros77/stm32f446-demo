@@ -207,6 +207,13 @@ add_unity_test(mic_level
         INCLUDES ${FW}/app/include
 )
 
+# mic_report: the levels of many blocks held as one, and the line that is written (the headers of mic come along)
+add_unity_test(mic_report
+        SOURCES ${FW}/app/mic_report.c ${FW}/common/common.c
+        INCLUDES ${FW}/app/include ${FW}/drivers/adc_dma/include ${FW}/drivers/adc/include ${FW}/drivers/timer_trigger/include
+        ${FW}/drivers/dma_ring/include ${FW}/drivers/dma/include ${FW}/common/include
+)
+
 # mic on the real dma and dma_ring drivers and fake registers; the scan (adc_dma) and the timer are recorders,
 # because what is tested is the order mic asks for things in
 add_unity_test(mic
