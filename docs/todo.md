@@ -157,9 +157,12 @@ The logging layer is postponed on purpose.
       is above 8 kHz from folding into the voice. Steps: `dma_ring`, `board_dma2`, the ADC scan
       and trigger bits, a timer-trigger driver for TIM8, `adc_dma`, the board wiring (`board_adc2_scan`;
       all done), the vector table made whole (done), the mic lib (`mic`, `mic_level`: done), wiring it into `main.c`
-      with the interrupt handler for DMA2 stream 2, the framed audio packets (sequence number, rate, CRC32)
-      with the DMA serial mode wired into `main.c`, and a `record` command in the Rust CLI that
-      writes a 16 kHz mono 16-bit WAV file.
+      with the interrupt handler for DMA2 stream 2 (done), the framed audio packets (sequence number,
+      rate, CRC32) with the DMA serial mode wired into `main.c` (the C side: not done), and a `record`
+      command in the Rust CLI that writes a 16 kHz mono 16-bit WAV file (done and tested on the host:
+      `app record file=out.wav seconds=10 [port=] [baud=921600] [timeout=]`; packet format in
+      `tools/app/cli/src/audio/mod.rs`: `A6 | seq u16 | rate u16 | count u16 | samples | crc32`, the
+      crc over every byte before it; lost packets become silence in the file).
 - [ ] **ADC data alignment** (`ALIGN`, bit 11 of `CR2`): the 12-bit result sits in the low bits of
       `DR` today (right-aligned, 0 to 4095). Left-aligned it sits in bits 15:4, so the samples fill
       the 16-bit range at any resolution (a full-scale input reads about 65520 at 12 bit and about

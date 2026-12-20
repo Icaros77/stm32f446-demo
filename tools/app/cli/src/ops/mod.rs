@@ -7,6 +7,7 @@ mod finish;
 mod help;
 mod helper;
 mod parser;
+mod record;
 mod selftest;
 mod upload;
 

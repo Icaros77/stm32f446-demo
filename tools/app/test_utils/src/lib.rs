@@ -15,6 +15,7 @@
 //! the tests two different copies of every `app` type), and `app` must only reach it from
 //! `#[cfg(test)]` code.
 
+pub mod audio;
 pub mod framer;
 pub mod transport;
 pub mod wire;

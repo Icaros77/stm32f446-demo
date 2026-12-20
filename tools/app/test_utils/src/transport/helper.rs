@@ -12,6 +12,14 @@ pub fn with_incoming(bytes: &[u8]) -> LocalTransport {
     transport
 }
 
+/// A scripted transport that has these bytes to read once the input has been cleared
+pub fn with_arriving(bytes: &[u8]) -> LocalTransport {
+    let transport = LocalTransport::scripted();
+    transport.arrive(bytes);
+
+    transport
+}
+
 /// The next request that gets flushed is answered with a well-formed reply
 pub fn queue_reply(transport: &LocalTransport, cmd: u8, status: u8, data: &[u8]) {
     let reply = wire::reply(cmd, status, data);

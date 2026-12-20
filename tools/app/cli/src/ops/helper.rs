@@ -45,6 +45,7 @@ pub mod parse {
     pub const TIMEOUT: &str = "timeout";
     pub const FILE: &str = "file";
     pub const BOOT: &str = "boot";
+    pub const SECONDS: &str = "seconds";
 
     pub fn default_port(value: &str) -> CommandArg {
         CommandArg::new(PORT, value)
@@ -196,6 +197,31 @@ pub mod parse {
         Some(CommandArg::new(FILE, slice))
     }
 
+    /// `seconds=N`, how long a recording lasts
+    pub fn seconds(arg: &Arg) -> Option<CommandArg> {
+        use std::borrow::Borrow;
+
+        let borrowed: &str = arg.borrow();
+
+        if !borrowed.starts_with(SECONDS) {
+            return None;
+        }
+
+        let n = borrowed.find(|c: char| c.eq(&' ') || c.eq(&'='))?;
+        let slice = borrowed.get(n + 1..)?;
+
+        // a recording of 0 seconds makes no sense, and a number has no leading zero
+        if slice.is_empty() || slice.starts_with('0') {
+            return None;
+        }
+
+        if !slice.chars().all(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+
+        Some(CommandArg::new(SECONDS, slice))
+    }
+
     /// The bare word `boot`: start the app after a good upload
     pub fn boot_flag(arg: &Arg) -> Option<CommandArg> {
         use std::borrow::Borrow;
@@ -222,6 +248,52 @@ pub(super) fn port(cmd: CommandKind, args: &[CommandArg]) -> Result<&str, OpErro
             })?;
 
     Ok(port.value())
+}
+
+/// The file to read or write, `file=` of the command line
+pub(super) fn file(cmd: CommandKind, args: &[CommandArg]) -> Result<&str, OpError> {
+    let file =
+        args.iter()
+            .find(|arg| arg.is_name(parse::FILE))
+            .ok_or(OpError::MissingArgument {
+                cmd,
+                arg: parse::FILE.to_string(),
+                description: "Missing file".to_string(),
+            })?;
+
+    Ok(file.value())
+}
+
+/// The longest recording: 10 minutes is 19 MB of samples, kept in memory until the file is written
+const MAX_SECONDS: u32 = 600;
+
+/// How long a recording lasts, `seconds=` of the command line
+pub(super) fn seconds(cmd: CommandKind, args: &[CommandArg]) -> Result<u32, OpError> {
+    let seconds = args
+        .iter()
+        .find(|arg| arg.is_name(parse::SECONDS))
+        .ok_or(OpError::MissingArgument {
+            cmd,
+            arg: parse::SECONDS.to_string(),
+            description: "Missing duration of the recording".to_string(),
+        })?
+        .value()
+        .parse::<u32>()
+        .map_err(|e| OpError::InvalidArgument {
+            cmd,
+            arg: parse::SECONDS.to_string(),
+            description: format!("Invalid duration parsing. Error: {e}"),
+        })?;
+
+    if seconds > MAX_SECONDS {
+        return Err(OpError::InvalidArgument {
+            cmd,
+            arg: parse::SECONDS.to_string(),
+            description: format!("a recording is at most {MAX_SECONDS} seconds"),
+        });
+    }
+
+    Ok(seconds)
 }
 
 /// The baud rate, `baud=` of the command line
@@ -541,6 +613,48 @@ mod tests {
         }
     }
 
+    mod parse_seconds {
+        use super::helper::*;
+        use crate::ops::helper::parse;
+
+        #[test]
+        fn should_accept_when_value_is_digits() {
+            let arg = plain("seconds=10");
+
+            let matched = parse::seconds(&arg).unwrap();
+            let value = matched.value();
+
+            assert_eq!(value, "10");
+        }
+
+        #[test]
+        fn should_refuse_when_value_is_empty_zero_or_not_a_number() {
+            for bad in [
+                "seconds=",
+                "seconds=0",
+                "seconds=05",
+                "seconds=ten",
+                "seconds=-3",
+                "seconds=2.5",
+            ] {
+                let arg = plain(bad);
+
+                let matched = parse::seconds(&arg);
+
+                assert!(matched.is_none(), "{bad}");
+            }
+        }
+
+        #[test]
+        fn should_refuse_when_the_argument_is_another_one() {
+            let arg = plain("timeout=500");
+
+            let matched = parse::seconds(&arg);
+
+            assert!(matched.is_none());
+        }
+    }
+
     mod timeout {
         use super::helper::*;
         use crate::ops::execute::{CommandKind, OpError};
@@ -577,6 +691,81 @@ mod tests {
                     "{bad}"
                 );
             }
+        }
+    }
+
+    mod seconds {
+        use super::helper::*;
+        use crate::ops::execute::{CommandKind, OpError};
+        use crate::ops::helper::seconds;
+
+        #[test]
+        fn should_return_the_number_when_seconds_are_given() {
+            let given = args(&[("seconds", "30")]);
+
+            let result = seconds(CommandKind::Record, &given);
+
+            assert_eq!(result.unwrap(), 30);
+        }
+
+        #[test]
+        fn should_accept_the_longest_recording_when_it_is_600_seconds() {
+            let given = args(&[("seconds", "600")]);
+
+            let result = seconds(CommandKind::Record, &given);
+
+            assert_eq!(result.unwrap(), 600);
+        }
+
+        #[test]
+        fn should_fail_when_the_recording_is_longer_than_600_seconds() {
+            let given = args(&[("seconds", "601")]);
+
+            let result = seconds(CommandKind::Record, &given);
+
+            assert!(matches!(result, Err(OpError::InvalidArgument { .. })));
+        }
+
+        #[test]
+        fn should_fail_when_seconds_are_missing() {
+            let given = args(&[]);
+
+            let result = seconds(CommandKind::Record, &given);
+
+            assert!(matches!(result, Err(OpError::MissingArgument { .. })));
+        }
+
+        #[test]
+        fn should_fail_when_seconds_are_not_a_number() {
+            let given = args(&[("seconds", "soon")]);
+
+            let result = seconds(CommandKind::Record, &given);
+
+            assert!(matches!(result, Err(OpError::InvalidArgument { .. })));
+        }
+    }
+
+    mod file {
+        use super::helper::*;
+        use crate::ops::execute::{CommandKind, OpError};
+        use crate::ops::helper::file;
+
+        #[test]
+        fn should_return_the_path_when_it_is_given() {
+            let given = args(&[("file", "out.wav")]);
+
+            let result = file(CommandKind::Record, &given);
+
+            assert_eq!(result.unwrap(), "out.wav");
+        }
+
+        #[test]
+        fn should_fail_when_the_file_is_missing() {
+            let given = args(&[]);
+
+            let result = file(CommandKind::Record, &given);
+
+            assert!(matches!(result, Err(OpError::MissingArgument { .. })));
         }
     }
 }
