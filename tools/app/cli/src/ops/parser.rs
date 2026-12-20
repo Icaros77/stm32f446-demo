@@ -6,6 +6,7 @@ use crate::ops::execute::OpExecute;
 use crate::ops::finish::FinishOpParser;
 use crate::ops::hello::HelloOpParser;
 use crate::ops::help::HelpOpParser;
+use crate::ops::record::RecordOpParser;
 use crate::ops::selftest::SelftestOpParser;
 use crate::ops::upload::UploadOpParser;
 
@@ -84,6 +85,7 @@ impl OpFactory {
                 Box::new(UploadOpParser),
                 Box::new(FinishOpParser),
                 Box::new(BootOpParser),
+                Box::new(RecordOpParser),
             ],
         }
     }

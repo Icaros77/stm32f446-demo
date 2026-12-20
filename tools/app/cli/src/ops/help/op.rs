@@ -18,6 +18,8 @@ commands:
   upload file=PATH [boot]      erase, write the image, verify it; with `boot` start the app
   finish                       ask the bootloader to verify the image in flash
   boot                         start the app (only after a successful finish)
+  record file=PATH seconds=N   record the microphone of the running app into a WAV file
+                               (baud defaults to 921600; the app, not the bootloader, must be running)
 
 options (default):
   port=PATH     serial port (/dev/ttyACM0)

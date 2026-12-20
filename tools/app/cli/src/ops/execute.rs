@@ -103,6 +103,7 @@ pub(crate) enum CommandKind {
     Upload = 4,
     Finish = 5,
     Boot = 6,
+    Record = 7,
 }
 
 impl AsRef<str> for CommandKind {
@@ -115,6 +116,7 @@ impl AsRef<str> for CommandKind {
             CommandKind::Upload => "upload",
             CommandKind::Finish => "finish",
             CommandKind::Boot => "boot",
+            CommandKind::Record => "record",
         }
     }
 }
@@ -136,6 +138,7 @@ impl TryFrom<u8> for CommandKind {
             4 => Ok(CommandKind::Upload),
             5 => Ok(CommandKind::Finish),
             6 => Ok(CommandKind::Boot),
+            7 => Ok(CommandKind::Record),
             _ => Err(()),
         }
     }
@@ -149,6 +152,11 @@ pub(crate) struct Command {
 impl Command {
     pub fn new(kind: CommandKind, args: Vec<CommandArg>) -> Self {
         Self { kind, args }
+    }
+
+    #[cfg(test)]
+    pub fn args(&self) -> &[CommandArg] {
+        &self.args
     }
 }
 
@@ -180,6 +188,7 @@ impl OpExecute {
             CommandKind::Finish => ops::finish::FinishOp::run(self.command.args),
             CommandKind::Boot => ops::boot::BootOp::run(self.command.args),
             CommandKind::Erase => ops::erase::EraseOp::run(self.command.args),
+            CommandKind::Record => ops::record::RecordOp::run(self.command.args),
             CommandKind::Selftest => ops::selftest::SelftestOp::run(self.command.args),
         }
     }

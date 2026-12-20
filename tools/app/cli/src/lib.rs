@@ -6,3 +6,5 @@ mod peripherals;
 mod transport;
 
 mod ops;
+
+mod audio;

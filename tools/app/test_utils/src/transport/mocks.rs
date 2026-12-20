@@ -17,6 +17,8 @@ use std::time::Duration;
 pub struct Recording {
     /// bytes that can be read right now
     incoming: RefCell<VecDeque<u8>>,
+    /// bytes that come in after the input was cleared (a stream that starts after the program did)
+    arriving: RefCell<VecDeque<u8>>,
     /// one entry per flush: it becomes readable only once the request was flushed
     replies: RefCell<VecDeque<Vec<u8>>>,
     written: RefCell<Vec<u8>>,
@@ -71,6 +73,17 @@ impl LocalTransport {
         if let Some(recording) = self.recording() {
             recording
                 .incoming
+                .borrow_mut()
+                .extend(bytes.iter().copied());
+        }
+    }
+
+    /// Bytes that arrive after the next `clear_input`, as a stream does that is running while
+    /// the program starts: whatever was waiting before is gone, these are not
+    pub fn arrive(&self, bytes: &[u8]) {
+        if let Some(recording) = self.recording() {
+            recording
+                .arriving
                 .borrow_mut()
                 .extend(bytes.iter().copied());
         }
@@ -210,7 +223,9 @@ impl Transport for LocalTransport {
             None => Err(self.broken_error()),
             Some(recording) => {
                 recording.clears.set(recording.clears.get() + 1);
-                recording.incoming.borrow_mut().clear();
+                let mut incoming = recording.incoming.borrow_mut();
+                incoming.clear();
+                incoming.extend(recording.arriving.borrow_mut().drain(..));
 
                 Ok(())
             }
